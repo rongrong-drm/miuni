@@ -1,0 +1,43 @@
+[package]
+name = "miuni-settings"
+description = "Miuni 输入法设置前端（GTK4 + libadwaita，Wayland only）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "miuni-settings"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+gdk4-wayland = "0.11"
+glib = "0.22"
+gio = "0.22"
+miuni-config = { workspace = true }
+miuni-settings-core = { workspace = true }
+wayland-client = { workspace = true }
+gettext-rs = { version = "0.7", features = ["gettext-system"] }
+anyhow = "1"
+async-channel = "2"
+
+[build-dependencies]
+glib-build-tools = "0.22"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[package.metadata.deb]
+maintainer = "Miuni contributors"
+copyright = "2026, Miuni contributors"
+depends = "$auto"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/miuni-settings", "usr/bin/", "755"],
+    ["resources/io.github.miuni.Settings.desktop", "usr/share/applications/", "644"],
+    ["resources/io.github.miuni.Settings.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["resources/icons/scalable/apps/io.github.miuni.Settings.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+]

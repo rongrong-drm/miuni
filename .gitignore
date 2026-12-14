@@ -1,0 +1,10 @@
+/target/
+*.log
+*.core
+
+/data/local/
+
+/dist/
+/packaging/build-dir/
+/packaging/repo/
+/packaging/.flatpak-builder/

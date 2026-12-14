@@ -1,0 +1,51 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniLanguagesPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup slots_group {
+    title: _("槽位");
+    description: _("三个独立槽位按轮换顺序排列；mixed 模式下由加权成员接管。");
+
+    Adw.ComboRow slot_0 {
+      title: _("槽位 1");
+    }
+    Adw.ComboRow slot_1 {
+      title: _("槽位 2");
+    }
+    Adw.ComboRow slot_2 {
+      title: _("槽位 3");
+    }
+
+    Adw.ComboRow shift_tap_row {
+    }
+  }
+
+  Adw.PreferencesGroup assembly_group {
+    title: _("拼装");
+
+    Adw.ComboRow assembly_mode_row {
+    }
+
+    Adw.EntryRow members_row {
+    }
+  }
+
+  Adw.PreferencesGroup bindings_group {
+    title: _("切换按键");
+    description: _("格式 trigger=action，例如 shift-tap=cycle、ctrl+space=toggle:0,2。");
+
+    Adw.ExpanderRow bindings_row {
+      title: _("绑定列表");
+      subtitle: "";
+      [suffix]
+      Button add_binding_button {
+        icon-name: "list-add-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("添加绑定");
+      }
+    }
+  }
+}

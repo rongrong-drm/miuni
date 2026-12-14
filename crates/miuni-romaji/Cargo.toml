@@ -1,0 +1,12 @@
+[package]
+name = "miuni-romaji"
+description = "Japanese romaji module with hiragana and katakana output"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-core = { workspace = true }
+miuni-dict = { workspace = true }
+miuni-module = { workspace = true }

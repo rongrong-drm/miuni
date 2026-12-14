@@ -1,0 +1,49 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniConfigPreview : Adw.Window {
+  default-width: 760;
+  default-height: 600;
+  modal: true;
+  title: _("配置预览");
+
+  content: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+      title-widget: Label {
+        label: _("配置预览");
+        styles ["heading"]
+      };
+
+      [end]
+      Button close_button {
+        icon-name: "window-close-symbolic";
+        tooltip-text: _("关闭（Esc）");
+      }
+    }
+
+    ScrolledWindow {
+      hscrollbar-policy: automatic;
+      has-frame: true;
+      styles ["card"]
+      margin-top: 6;
+      margin-bottom: 6;
+      margin-start: 6;
+      margin-end: 6;
+      child: TextView text_view {
+        editable: false;
+        monospace: true;
+        cursor-visible: false;
+        top-margin: 12;
+        bottom-margin: 12;
+        left-margin: 12;
+        right-margin: 12;
+        wrap-mode: none;
+      };
+    }
+  };
+}

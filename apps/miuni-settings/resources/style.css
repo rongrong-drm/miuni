@@ -1,0 +1,35 @@
+/* Miuni settings — only libadwaita / GTK named colours, no literal hex. */
+
+.option-path {
+  font-family: monospace;
+  font-size: 0.85em;
+}
+
+.status-ok {
+  color: @accent_color;
+  font-weight: 600;
+}
+
+.status-warning {
+  color: @warning_color;
+  font-weight: 600;
+}
+
+.status-error {
+  color: @destructive_color;
+  font-weight: 600;
+}
+
+.monitor-scale {
+  font-feature-settings: "tnum";
+}
+
+.dict-code {
+  font-family: monospace;
+  font-size: 0.9em;
+  opacity: 0.75;
+}
+
+.empty-note {
+  opacity: 0.7;
+}

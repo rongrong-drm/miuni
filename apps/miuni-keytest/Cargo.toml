@@ -1,0 +1,12 @@
+[package]
+name = "miuni-keytest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-protocol = { workspace = true }
+wayland-client = { workspace = true }
+xkbcommon = { workspace = true }
+tempfile = { workspace = true }

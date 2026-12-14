@@ -1,0 +1,171 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniWindow : Adw.ApplicationWindow {
+  title: _("Miuni 设置");
+  default-width: 980;
+  default-height: 720;
+  width-request: 360;
+  height-request: 420;
+
+  content: Adw.ToastOverlay toast_overlay {
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar header_bar {
+        show-title: true;
+        title-widget: Box {
+          orientation: vertical;
+          valign: center;
+
+          Label title_label {
+            styles ["heading"]
+            ellipsize: end;
+          }
+
+          Label subtitle_label {
+            styles ["caption", "dim-label"]
+            ellipsize: end;
+          }
+        };
+
+        [start]
+        Button sidebar_button {
+          icon-name: "sidebar-show-symbolic";
+          tooltip-text: _("显示侧栏（F9）");
+          accessible-role: button;
+        }
+
+        [start]
+        Button back_button {
+          icon-name: "go-previous-symbolic";
+          tooltip-text: _("返回（Alt+←）");
+          visible: false;
+          accessible-role: button;
+        }
+
+        [end]
+        Box {
+          spacing: 6;
+
+          Label dirty_label {
+            styles ["accent"]
+            visible: false;
+          }
+
+          MenuButton menu_button {
+            icon-name: "open-menu-symbolic";
+            tooltip-text: _("主菜单");
+            menu-model: main_menu;
+            primary: true;
+            accessible-role: button;
+          }
+        }
+      }
+
+      content: Adw.OverlaySplitView split_view {
+        min-sidebar-width: 210;
+        max-sidebar-width: 280;
+        sidebar-width-fraction: 0.26;
+        show-sidebar: true;
+
+        sidebar: Box {
+          orientation: vertical;
+          spacing: 6;
+          margin-top: 6;
+          margin-bottom: 6;
+          margin-start: 6;
+          margin-end: 6;
+
+          SearchEntry search_entry {
+            placeholder-text: _("搜索设置页面");
+            margin-start: 6;
+            margin-end: 6;
+          }
+
+          ScrolledWindow {
+            vexpand: true;
+            hscrollbar-policy: never;
+            child: ListBox sidebar_list {
+              selection-mode: single;
+              styles ["navigation-sidebar"]
+              margin-top: 6;
+            };
+          }
+        };
+
+        content: Adw.NavigationView navigation {
+          Adw.NavigationPage root_page {
+            title: _("设置");
+            tag: "root";
+            child: Stack page_stack {
+              transition-type: crossfade;
+              transition-duration: 150;
+            };
+          }
+        };
+      };
+    };
+  };
+
+  Adw.Breakpoint {
+    condition ("max-width: 899sp")
+    setters {
+      sidebar_button.visible: true;
+    }
+  }
+
+  Adw.Breakpoint {
+    condition ("max-width: 600sp")
+    setters {
+      split_view.collapsed: true;
+      split_view.show-sidebar: false;
+    }
+  }
+
+  Adw.Breakpoint {
+    condition ("min-width: 900sp")
+    setters {
+      sidebar_button.visible: false;
+      split_view.show-sidebar: true;
+    }
+  }
+}
+
+menu main_menu {
+  section {
+    item {
+      label: _("保存");
+      action: "app.save";
+    }
+    item {
+      label: _("重新载入");
+      action: "app.reload";
+    }
+    item {
+      label: _("撤销");
+      action: "app.undo";
+    }
+    item {
+      label: _("预览配置");
+      action: "app.preview-config";
+    }
+  }
+  section {
+    item {
+      label: _("恢复默认值");
+      action: "app.reset";
+    }
+  }
+  section {
+    item {
+      label: _("关于 Miuni 设置");
+      action: "app.about";
+    }
+    item {
+      label: _("退出");
+      action: "app.quit";
+    }
+  }
+}

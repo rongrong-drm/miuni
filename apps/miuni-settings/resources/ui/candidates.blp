@@ -1,0 +1,104 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniCandidatesPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup candidates_group {
+    title: _("候选列表");
+
+    Adw.SpinRow page_size_row {
+    }
+
+    Adw.ActionRow font_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_font_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("恢复自动查找字体");
+      }
+    }
+
+    Adw.ActionRow japanese_font_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_japanese_font_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("恢复自动查找字体");
+      }
+    }
+  }
+
+  Adw.PreferencesGroup popup_group {
+    title: _("候选窗口");
+    description: _("这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。");
+
+    Adw.SpinRow char_width_row {
+    }
+
+    Adw.SpinRow line_height_row {
+    }
+
+    Adw.SpinRow max_width_row {
+    }
+
+    Adw.SpinRow padding_row {
+    }
+
+    Adw.ActionRow background_row {
+      [suffix]
+      ColorDialogButton background_color {
+        valign: center;
+        dialog: ColorDialog {
+          with-alpha: true;
+          title: _("选择候选窗背景色");
+        };
+      }
+    }
+
+    Adw.ActionRow border_row {
+      [suffix]
+      ColorDialogButton border_color {
+        valign: center;
+        dialog: ColorDialog {
+          with-alpha: true;
+          title: _("选择候选窗边框色");
+        };
+      }
+    }
+
+    Adw.ActionRow selected_row {
+      [suffix]
+      ColorDialogButton selected_color {
+        valign: center;
+        dialog: ColorDialog {
+          with-alpha: true;
+          title: _("选择选中候选背景色");
+        };
+      }
+    }
+
+    Adw.ActionRow text_row {
+      [suffix]
+      ColorDialogButton text_color {
+        valign: center;
+        dialog: ColorDialog {
+          with-alpha: true;
+          title: _("选择候选文本颜色");
+        };
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+[package]
+name = "miuni-dict"
+description = "Code-indexed dictionaries shared by the input modules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-cjk = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

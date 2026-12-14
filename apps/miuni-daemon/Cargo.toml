@@ -1,0 +1,26 @@
+[package]
+name = "miuni-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-config = { workspace = true }
+miuni-core = { workspace = true }
+miuni-cjk = { workspace = true }
+miuni-english = { workspace = true }
+miuni-engine = { workspace = true }
+miuni-lattice = { workspace = true }
+miuni-module = { workspace = true }
+miuni-protocol = { workspace = true }
+miuni-ui = { workspace = true }
+miuni-dict = { workspace = true }
+miuni-pinyin = { workspace = true }
+miuni-wubi = { workspace = true }
+miuni-romaji = { workspace = true }
+miuni-variant = { workspace = true }
+wayland-client = { workspace = true }
+wayland-protocols = { workspace = true }
+xkbcommon = { workspace = true }
+tempfile = { workspace = true }

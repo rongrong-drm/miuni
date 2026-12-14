@@ -1,0 +1,95 @@
+name: settings
+
+on:
+  push:
+    paths:
+      - "apps/miuni-settings/**"
+      - "crates/miuni-settings-core/**"
+      - "crates/miuni-config/**"
+      - "crates/miuni-core/**"
+      - "crates/miuni-dict/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "packaging/**"
+      - ".github/workflows/settings.yml"
+  pull_request:
+    paths:
+      - "apps/miuni-settings/**"
+      - "crates/miuni-settings-core/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "packaging/**"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build, clippy, fmt, zero-X11
+    runs-on: ubuntu-latest
+    container: fedora:42
+    steps:
+      - name: Install GTK4 / libadwaita / Blueprint
+        run: |
+          dnf install -y \
+            gcc gcc-c++ make pkgconf-pkg-config gettext git curl tar gzip \
+            gtk4-devel libadwaita-devel blueprint-compiler \
+            glib2-devel desktop-file-utils appstream
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy -p miuni-settings --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test -p miuni-settings -p miuni-settings-core
+      - name: Release build
+        run: cargo build --release -p miuni-settings
+      - name: Blueprint fallback is up to date
+        run: |
+          ./tools/regenerate-settings-ui.sh
+          git diff --exit-code apps/miuni-settings/resources/ui-prebuilt
+      - name: Zero X11 dependency check
+        run: |
+          if cargo tree -p miuni-settings | grep -iE 'x11rb|xcb|xkeysym|gdk4-x11|gdk4_x11'; then
+            echo "X11 dependency found" >&2
+            exit 1
+          fi
+      - name: Manifest must not request X11 sockets
+        run: |
+          if grep -E -- '--socket=(x11|fallback-x11)' packaging/io.github.miuni.Settings.yml; then
+            echo "Flatpak manifest requests X11" >&2
+            exit 1
+          fi
+      - name: Validate desktop file and AppStream metadata
+        run: |
+          desktop-file-validate apps/miuni-settings/resources/io.github.miuni.Settings.desktop
+          appstreamcli validate apps/miuni-settings/resources/io.github.miuni.Settings.metainfo.xml
+
+  miri:
+    name: miri (GTK-free core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+      - name: Miri core tests
+        run: cargo miri test -p miuni-settings-core
+
+  valgrind:
+    name: valgrind (GTK-free core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install valgrind
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - name: Run core tests under valgrind
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: >-
+            valgrind --error-exitcode=1 --leak-check=full
+            --errors-for-leak-kinds=definite --quiet
+        run: cargo test -p miuni-settings-core

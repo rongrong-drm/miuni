@@ -1,0 +1,65 @@
+[workspace]
+members = [
+    "crates/miuni-core",
+    "crates/miuni-module",
+    "crates/miuni-lattice",
+    "crates/miuni-protocol",
+    "crates/miuni-english",
+    "crates/miuni-engine",
+    "crates/miuni-langid",
+    "crates/miuni-config",
+    "crates/miuni-settings-core",
+    "crates/miuni-ui",
+    "crates/miuni-cjk",
+    "crates/miuni-dict",
+    "crates/miuni-pinyin",
+    "crates/miuni-wubi",
+    "crates/miuni-romaji",
+    "crates/miuni-variant",
+    "apps/miuni-probe",
+    "apps/miuni-daemon",
+    "apps/miuni-keytest",
+    "apps/miuni-langid-eval",
+    "apps/miuni-dict",
+    "apps/miuni-settings",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+miuni-core = { path = "crates/miuni-core" }
+miuni-module = { path = "crates/miuni-module" }
+miuni-lattice = { path = "crates/miuni-lattice" }
+miuni-protocol = { path = "crates/miuni-protocol" }
+miuni-english = { path = "crates/miuni-english" }
+miuni-engine = { path = "crates/miuni-engine" }
+miuni-langid = { path = "crates/miuni-langid" }
+miuni-config = { path = "crates/miuni-config" }
+miuni-settings-core = { path = "crates/miuni-settings-core" }
+miuni-ui = { path = "crates/miuni-ui" }
+miuni-cjk = { path = "crates/miuni-cjk" }
+miuni-dict = { path = "crates/miuni-dict" }
+miuni-pinyin = { path = "crates/miuni-pinyin" }
+miuni-wubi = { path = "crates/miuni-wubi" }
+miuni-romaji = { path = "crates/miuni-romaji" }
+miuni-variant = { path = "crates/miuni-variant" }
+wayland-client = "0.31"
+wayland-scanner = "0.31"
+wayland-backend = "0.3"
+wayland-protocols = { version = "0.31", features = ["client", "unstable"] }
+xkbcommon = "0.8"
+tempfile = "3"
+fontdue = "0.9"
+toml = "0.8"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+opt-level = 3

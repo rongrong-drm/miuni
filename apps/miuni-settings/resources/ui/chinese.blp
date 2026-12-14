@@ -1,0 +1,66 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniChinesePage : Adw.PreferencesPage {
+  Adw.PreferencesGroup schemes_group {
+    title: _("中文方案");
+
+    Adw.SwitchRow pinyin_switch {
+      title: _("启用拼音");
+    }
+    Adw.SwitchRow wubi_switch {
+      title: _("启用五笔");
+    }
+    Adw.SwitchRow traditional_row {
+    }
+  }
+
+  Adw.PreferencesGroup pinyin_group {
+    title: _("拼音");
+
+    Adw.SwitchRow double_pinyin_row {
+    }
+
+    Adw.ComboRow double_pinyin_scheme_row {
+    }
+
+    Adw.ActionRow dictionary_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_dictionary_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("清除词库路径");
+      }
+    }
+  }
+
+  Adw.PreferencesGroup wubi_group {
+    title: _("五笔");
+
+    Adw.ComboRow wubi_version_row {
+    }
+
+    Adw.ActionRow wubi_table_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_table_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("清除码表路径");
+      }
+    }
+  }
+}

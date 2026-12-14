@@ -1,0 +1,66 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniDictionariesPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup settings_group {
+    title: _("个人词库");
+
+    Adw.SwitchRow enabled_row {
+    }
+
+    Adw.ActionRow dir_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_dir_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("恢复默认目录");
+      }
+    }
+
+    Adw.EntryRow default_row {
+    }
+  }
+
+  Adw.PreferencesGroup installed_group {
+    title: _("已安装词库");
+    description: _("点击一行查看词条。修改文件后，Miuni 会在下一次按键时热重载。");
+
+    [header-suffix]
+    Box {
+      spacing: 6;
+
+      Button refresh_button {
+        icon-name: "view-refresh-symbolic";
+        styles ["flat"]
+        tooltip-text: _("重新扫描词库");
+      }
+
+      Button open_root_button {
+        icon-name: "folder-open-symbolic";
+        styles ["flat"]
+        tooltip-text: _("打开词库目录");
+      }
+    }
+
+    ListView dict_list {
+      vexpand: true;
+      show-separators: true;
+      single-click-activate: true;
+    }
+
+    Adw.StatusPage empty_page {
+      title: _("还没有个人词库");
+      description: _("用 miuni-dict 创建并导入词库，然后回到这里刷新。");
+      icon-name: "accessories-dictionary-symbolic";
+      visible: false;
+    }
+  }
+}

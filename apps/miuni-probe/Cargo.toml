@@ -1,0 +1,11 @@
+[package]
+name = "miuni-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-protocol = { workspace = true }
+wayland-client = { workspace = true }
+tempfile = "3"

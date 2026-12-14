@@ -1,0 +1,34 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniModesPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup u_group {
+    title: _("U 模式");
+    description: _("输入 Unicode 码位，例如 Ctrl+U 后输入 4e00。");
+
+    Adw.SwitchRow u_enabled_row {
+    }
+
+    Adw.EntryRow u_trigger_row {
+    }
+
+    Adw.SwitchRow u_cjk_only_row {
+    }
+  }
+
+  Adw.PreferencesGroup v_group {
+    title: _("V 模式");
+    description: _("数字、日期、时间与符号转换，例如 v123。");
+
+    Adw.SwitchRow v_enabled_row {
+    }
+
+    Adw.EntryRow v_trigger_row {
+    }
+
+    Adw.SwitchRow v_symbols_row {
+    }
+  }
+}

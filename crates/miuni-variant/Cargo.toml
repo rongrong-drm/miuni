@@ -1,0 +1,11 @@
+[package]
+name = "miuni-variant"
+description = "Han variant conversion: Simplified/Traditional Chinese and Japanese kyūjitai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-core = { workspace = true }
+miuni-module = { workspace = true }

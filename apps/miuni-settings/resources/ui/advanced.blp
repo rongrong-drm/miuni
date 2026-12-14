@@ -1,0 +1,91 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniAdvancedPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup composition_group {
+    title: _("解码");
+    description: _("这些权重沿解码代价生效；不确定时保持默认。");
+
+    Adw.SpinRow max_candidates_row {
+    }
+
+    Adw.SpinRow language_weight_row {
+    }
+
+    Adw.SpinRow switch_penalty_row {
+    }
+
+    Adw.SpinRow partial_penalty_row {
+    }
+
+    Adw.SpinRow prior_weight_row {
+    }
+
+    Adw.SpinRow span_evidence_weight_row {
+    }
+  }
+
+  Adw.PreferencesGroup reload_group {
+    title: _("热重载");
+
+    Adw.SwitchRow reload_row {
+    }
+  }
+
+  Adw.PreferencesGroup debug_group {
+    title: _("调试");
+
+    Adw.ExpanderRow debug_row {
+      title: _("诊断开关");
+      subtitle: _("只在排查问题时启用");
+
+      Adw.SwitchRow verbose_row {
+      }
+
+      Adw.SwitchRow demo_row {
+      }
+    }
+  }
+
+  Adw.PreferencesGroup maintenance_group {
+    title: _("维护");
+
+    Adw.ActionRow preview_row {
+      title: _("预览将写入的 TOML");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow open_config_row {
+      title: _("打开配置文件");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow open_folder_row {
+      title: _("打开配置目录");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow defaults_row {
+      title: _("恢复全部默认值");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "edit-undo-symbolic";
+      }
+    }
+  }
+}

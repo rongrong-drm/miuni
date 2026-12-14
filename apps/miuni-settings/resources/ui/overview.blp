@@ -1,0 +1,163 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniOverviewPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup status_group {
+    title: _("运行状态");
+
+    Adw.ActionRow row_session {
+      title: _("会话");
+      subtitle: _("Wayland 会话与显示名");
+      [suffix]
+      Label session_status {
+        valign: center;
+      }
+    }
+
+    Adw.ActionRow row_compositor {
+      title: _("合成器");
+      subtitle: _("niri 通过 NIRI_SOCKET 识别");
+      [suffix]
+      Label compositor_status {
+        valign: center;
+      }
+    }
+
+    Adw.ActionRow row_protocol {
+      title: _("输入法协议");
+      subtitle: _("探测 input-method-v2 / text-input-v3");
+      [suffix]
+      Label protocol_status {
+        valign: center;
+      }
+      [suffix]
+      Spinner protocol_spinner {
+        spinning: true;
+        valign: center;
+      }
+    }
+
+    Adw.ActionRow row_daemon {
+      title: _("守护进程");
+      subtitle: _("miuni-daemon 是否正在运行");
+      [suffix]
+      Label daemon_status {
+        valign: center;
+      }
+    }
+
+    Adw.ExpanderRow monitors_row {
+      title: _("显示器");
+      subtitle: _("来自 GDK，逐个输出核对缩放");
+    }
+  }
+
+  Adw.PreferencesGroup config_group {
+    title: _("配置");
+
+    Adw.ActionRow row_config_path {
+      title: _("配置文件");
+      subtitle: "";
+      [suffix]
+      Button copy_path_button {
+        icon-name: "edit-copy-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("复制配置路径");
+      }
+    }
+
+    Adw.ActionRow row_config_time {
+      title: _("上次修改");
+      subtitle: "";
+    }
+
+    Adw.ActionRow row_issues {
+      title: _("配置健康");
+      subtitle: "";
+      activatable: true;
+      [suffix]
+      Label health_status {
+        valign: center;
+      }
+      [suffix]
+      Button issues_button {
+        icon-name: "dialog-warning-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("查看全部问题");
+        visible: false;
+      }
+    }
+
+    Adw.ActionRow row_reserved {
+      title: _("预留选项");
+      subtitle: "";
+    }
+  }
+
+  Adw.PreferencesGroup actions_group {
+    title: _("操作");
+
+    Adw.ActionRow row_open_config {
+      title: _("打开配置文件");
+      subtitle: _("用系统默认编辑器打开 config.toml");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow row_open_folder {
+      title: _("打开配置目录");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow row_preview {
+      title: _("预览将写入的 TOML");
+      subtitle: _("保存前检查最终内容");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "go-next-symbolic";
+      }
+    }
+
+    Adw.ActionRow row_copy_command {
+      title: _("复制守护进程启动命令");
+      subtitle: "miuni-daemon";
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "edit-copy-symbolic";
+      }
+    }
+
+    Adw.ActionRow row_reload {
+      title: _("从磁盘重新载入");
+      subtitle: _("丢弃未保存的修改");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "view-refresh-symbolic";
+      }
+    }
+
+    Adw.ActionRow row_defaults {
+      title: _("恢复全部默认值");
+      subtitle: _("可用 Ctrl+Z 撤销；保存后生效");
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "edit-undo-symbolic";
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniDictionaryDetail : Box {
+  orientation: vertical;
+  spacing: 6;
+  margin-top: 12;
+  margin-bottom: 12;
+  margin-start: 12;
+  margin-end: 12;
+
+  SearchEntry search_entry {
+    placeholder-text: _("搜索编码或候选词");
+    margin-start: 6;
+    margin-end: 6;
+  }
+
+  Stack stack {
+    vexpand: true;
+    transition-type: crossfade;
+
+    ScrolledWindow entry_scrolled {
+      hscrollbar-policy: never;
+      child: ListView entry_list {
+        show-separators: true;
+      };
+    }
+
+    Adw.StatusPage loading_page {
+      title: _("正在读取词库…");
+      child: Spinner {
+        spinning: true;
+        width-request: 32;
+        height-request: 32;
+      };
+    }
+  }
+
+  Label footer_label {
+    styles ["dim-label"]
+    xalign: 0;
+    margin-start: 6;
+  }
+}

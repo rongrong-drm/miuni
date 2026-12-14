@@ -1,0 +1,38 @@
+using Gtk 4.0;
+
+translation-domain "miuni-settings";
+
+template $MiuniDictRow : Box {
+  orientation: horizontal;
+  spacing: 12;
+  margin-top: 8;
+  margin-bottom: 8;
+  margin-start: 6;
+  margin-end: 6;
+
+  Image {
+    icon-name: "accessories-dictionary-symbolic";
+    valign: center;
+  }
+
+  Box {
+    orientation: vertical;
+    hexpand: true;
+
+    Label title_label {
+      xalign: 0;
+      ellipsize: end;
+    }
+
+    Label subtitle_label {
+      styles ["caption", "dim-label"]
+      xalign: 0;
+      ellipsize: end;
+    }
+  }
+
+  Label enabled_label {
+    styles ["dim-label"]
+    valign: center;
+  }
+}

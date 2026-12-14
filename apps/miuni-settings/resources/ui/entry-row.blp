@@ -1,0 +1,40 @@
+using Gtk 4.0;
+
+translation-domain "miuni-settings";
+
+template $MiuniEntryRowWidget : Box {
+  orientation: horizontal;
+  spacing: 12;
+  margin-top: 6;
+  margin-bottom: 6;
+  margin-start: 6;
+  margin-end: 6;
+
+  Box {
+    orientation: vertical;
+    hexpand: true;
+
+    Label title_label {
+      xalign: 0;
+      ellipsize: end;
+    }
+
+    Label subtitle_label {
+      styles ["dict-code"]
+      xalign: 0;
+      ellipsize: end;
+    }
+  }
+
+  Label weight_label {
+    styles ["caption", "dim-label"]
+    valign: center;
+  }
+
+  Button copy_button {
+    icon-name: "edit-copy-symbolic";
+    styles ["flat"]
+    valign: center;
+    tooltip-text: _("复制候选词");
+  }
+}

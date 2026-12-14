@@ -1,0 +1,12 @@
+[package]
+name = "miuni-pinyin"
+description = "Chinese pinyin module: full pinyin and double pinyin schemes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-core = { workspace = true }
+miuni-dict = { workspace = true }
+miuni-module = { workspace = true }

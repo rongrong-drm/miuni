@@ -1,0 +1,15 @@
+[package]
+name = "miuni-langid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+miuni-core = { workspace = true }
+miuni-module = { workspace = true }
+miuni-english = { workspace = true }
+
+[dev-dependencies]
+miuni-engine = { workspace = true }
+miuni-lattice = { workspace = true }

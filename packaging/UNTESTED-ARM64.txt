@@ -1,0 +1,55 @@
+Miuni ARM64 (aarch64) build - UNTESTED
+======================================
+
+Miuni ARM64（aarch64）构建 —— 未经测试
+Miuni ARM64（aarch64）ビルド —— 未テスト
+
+English
+-------
+This package contains an aarch64 build of Miuni that has NOT been tested on
+real hardware. It was cross-compiled on an x86_64 host from statically linked
+musl binaries. Nothing here has been run on an ARM64 machine, so treat every
+binary as unverified:
+
+  * miuni-daemon has never been started on aarch64.
+  * The candidate popup, fonts, key handling and dictionary loading are all
+    unverified on this architecture.
+  * Only the Linux aarch64 ABI was checked at link time; no runtime test was
+    possible on this machine.
+
+Supported environments are unchanged: Wayland and the niri compositor only.
+There is no X11 or XWayland support, and no IBus / Fcitx integration.
+
+If you can test it, please report the result (kernel, distro, compositor,
+what worked, what crashed) as a GitHub issue.
+
+中文
+----
+本包是 Miuni 的 aarch64 构建，**未经真机测试**，由 x86_64 主机交叉编译静态
+musl 二进制而来。所有二进制都尚未在 ARM64 设备上运行过：
+
+  * miuni-daemon 从未在 aarch64 上启动过。
+  * 候选窗口、字体、按键处理与词典加载在该架构上均未验证。
+  * 链接阶段只校验了 Linux aarch64 ABI，本机无法进行运行时测试。
+
+支持环境没有变化：**仅支持 Wayland 与 niri 合成器**，不支持 X11 / XWayland，
+也不集成 IBus / Fcitx。
+
+如果你能测试，请把结果（内核、发行版、合成器、哪些功能正常、哪些崩溃）作为
+GitHub issue 反馈。
+
+日本語
+------
+本パッケージは Miuni の aarch64 ビルドで、**実機でのテストが行われていません**。
+x86_64 ホストで静的にリンクした musl バイナリをクロスコンパイルしたものであり、
+ARM64 機上で一度も実行されていません。
+
+  * miuni-daemon は aarch64 上で起動されたことがありません。
+  * 候補ウィンドウ、フォント、キー処理、辞書の読み込みは未検証です。
+  * リンク時に確認したのは Linux aarch64 ABI だけで、実行時テストはできません。
+
+サポート環境は変わりません：**Wayland と niri コンポジタのみ**です。X11 /
+XWayland は非対応で、IBus / Fcitx との統合もありません。
+
+テストしていただける場合は、結果（カーネル、ディストリ、コンポジタ、動作した
+点とクラッシュした点）を GitHub issue でお知らせください。

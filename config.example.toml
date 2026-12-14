@@ -1,0 +1,128 @@
+# Miuni configuration example.
+#
+# Copy to $XDG_CONFIG_HOME/miuni/config.toml (usually
+# ~/.config/miuni/config.toml), or pass with --config PATH.
+#
+# Precedence: built-in defaults < this file < command line.
+# Unknown keys, unknown sections, wrong types and unknown enum values are
+# fatal. Numeric values outside their range only produce a warning.
+# Path fields support a leading ~/.
+
+schema_version = 5
+
+[slots]
+# Three independent slots, in cycle order. Fewer than three values repeat the
+# last language.
+languages = ["zh", "ja", "en"]
+# trigger=action; first match wins.
+bindings = ["shift-tap=cycle"]
+# "forward" (zero-latency Shift) or "swallow" (a lone tap is invisible).
+shift_tap = "forward"
+
+[assembly]
+# "slots" = 1+1+1 single-language slots (Shift switches them).
+# "mixed" = weighted 1..=3 languages compete inside every composition.
+mode = "slots"
+# Mixed-mode members, language[:weight]. At most three, no duplicates.
+members = ["zh:1.0", "ja:0.8", "en:1.2"]
+
+[modes.u]
+# U mode: Unicode code point input. Ctrl+U by default; a bare "u" is allowed.
+# This chord is swallowed while the IME is active; change it if it conflicts.
+enabled = true
+trigger = "ctrl+u"
+# true = only CJK unified ideographs; false = any Unicode scalar.
+cjk_only = true
+
+[modes.v]
+# V mode: Chinese numerals, dates, times and symbol groups.
+# Ctrl+V is swallowed while the IME is active; change it if paste must work.
+enabled = true
+trigger = "ctrl+v"
+# Single digits 1-9 show symbol groups.
+symbols = true
+
+[reload]
+# Re-read this file and the dictionaries below when their mtime changes.
+# Changes apply on the next key press or activation, no restart needed.
+enabled = true
+
+[zh]
+# "pinyin", "wubi", or both. Both compete inside the same Chinese slot.
+schemes = ["pinyin"]
+# Convert candidate surfaces to Traditional Chinese. Word-level mappings from
+# the bundled dictionary resolve ambiguous characters (头发 -> 頭髮).
+traditional = false
+
+[zh.pinyin]
+# false = full pinyin, true = two keys per syllable.
+double_pinyin = false
+# Currently only "ziranma"; new schemes plug into DoublePinyinScheme.
+double_pinyin_scheme = "ziranma"
+# Extra TSV dictionary merged over the bundled one. Import Rime with
+# `miuni-dict import -l zh -i luna_pinyin.dict.yaml -o ...` (Rime is the
+# default Chinese source).
+dictionary = ""
+
+[zh.wubi]
+# Currently only "new-century".
+version = "new-century"
+# TSV code table. Not bundled. Import Rime wubi or a New Century table with
+# `miuni-dict import -l zh -f generic-tsv ...` / tools/import_wubi06.py.
+table = ""
+
+[ja]
+# Upper case (Shift or Caps Lock) outputs full-width katakana.
+katakana_on_shift = true
+# Convert kanji candidate surfaces to kyūjitai (旧字体), e.g. 広 -> 廣.
+kyujitai = false
+# Mozc-imported TSV (kana reading -> kanji/kana). Import with
+# `miuni-dict import -l ja -i dictionary00.txt -o ...` (Mozc is the default
+# Japanese source). Empty keeps kana-only output.
+dictionary = ""
+
+[ja.romaji]
+# "hepburn", "kunrei" or "nihon". Input accepts all three spellings anyway.
+standard = "hepburn"
+
+[user_dict]
+# Personal dictionaries live in one directory, one subdirectory per named
+# dictionary. Create/import them with `miuni-dict user ...`.
+enabled = true
+# Empty = $XDG_DATA_HOME/miuni/dicts (usually ~/.local/share/miuni/dicts).
+dir = ""
+# Right-click "delete" / "move to first" writes to this dictionary.
+default = "personal"
+
+[composition]
+max_candidates = 8
+language_weight = 1.0
+switch_penalty = 0.15
+partial_penalty = 0.75
+prior_weight = 1.0
+span_evidence_weight = 1.0
+
+[candidates]
+# Candidates per page; reserved for pagination.
+page_size = 5
+# Chinese/fallback CJK font path. Empty = bundled MiSans Medium (embedded in
+# the daemon binary, no system lookup).
+font = ""
+# Japanese font path. Empty = bundled Noto Sans CJK JP. Mixing Chinese and
+# Japanese candidates uses this face for Japanese rows so identical Unicode
+# characters keep their regional glyph shape.
+japanese_font = ""
+
+[popup]
+char_width = 12
+line_height = 22
+max_width = 640
+padding = 8
+background = "0xff20242c"
+border = "0xff3a404b"
+selected = "0xff3b82f6"
+text = "0xfff3f4f6"
+
+[debug]
+verbose = false
+demo = false

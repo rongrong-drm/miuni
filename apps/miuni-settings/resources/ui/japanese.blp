@@ -1,0 +1,38 @@
+using Gtk 4.0;
+using Adw 1;
+
+translation-domain "miuni-settings";
+
+template $MiuniJapanesePage : Adw.PreferencesPage {
+  Adw.PreferencesGroup romaji_group {
+    title: _("罗马字");
+
+    Adw.ComboRow romaji_row {
+    }
+
+    Adw.SwitchRow katakana_row {
+    }
+
+    Adw.SwitchRow kyujitai_row {
+    }
+  }
+
+  Adw.PreferencesGroup dictionary_group {
+    title: _("词典");
+
+    Adw.ActionRow ja_dictionary_row {
+      activatable: true;
+      [suffix]
+      Image {
+        icon-name: "document-open-symbolic";
+      }
+      [suffix]
+      Button clear_ja_dictionary_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("清除词典路径");
+      }
+    }
+  }
+}

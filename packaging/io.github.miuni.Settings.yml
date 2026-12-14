@@ -1,0 +1,49 @@
+app-id: io.github.miuni.Settings
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: miuni-settings
+
+finish-args:
+  # Wayland only. X11 and fallback-X11 sockets are deliberately absent.
+  - --socket=wayland
+  - --share=ipc
+  - --env=GDK_BACKEND=wayland
+  - --filesystem=xdg-config/miuni:create
+  - --filesystem=xdg-data/miuni:create
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/miuni-settings/cargo
+  test-args:
+    - --socket=wayland
+
+modules:
+  - name: miuni-settings
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --offline --locked -p miuni-settings
+      - install -Dm755 target/release/miuni-settings /app/bin/miuni-settings
+      - install -Dm644 apps/miuni-settings/resources/io.github.miuni.Settings.desktop
+        /app/share/applications/io.github.miuni.Settings.desktop
+      - install -Dm644 apps/miuni-settings/resources/io.github.miuni.Settings.metainfo.xml
+        /app/share/metainfo/io.github.miuni.Settings.metainfo.xml
+      - install -Dm644 apps/miuni-settings/resources/icons/scalable/apps/io.github.miuni.Settings.svg
+        /app/share/icons/hicolor/scalable/apps/io.github.miuni.Settings.svg
+      - install -Dm644 apps/miuni-settings/resources/icons/scalable/actions/io.github.miuni.Settings-symbolic.svg
+        /app/share/icons/hicolor/scalable/actions/io.github.miuni.Settings-symbolic.svg
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - data/local
+          - dist
+          - .git
+          - "*.core"
+      # Generate once per lockfile change:
+      #   flatpak-cargo-generator.py ../Cargo.lock -o cargo-sources.json
+      - cargo-sources.json
