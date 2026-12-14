@@ -58,7 +58,10 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="popup_group">
         <property name="title" translatable="yes">候选窗口</property>
-        <property name="description" translatable="yes">这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。</property>
+        <property name="description" translatable="yes">这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。颜色设为“自动”时使用所选主题的 Material 3 配色。</property>
+        <child>
+          <object class="AdwComboRow" id="theme_row"></object>
+        </child>
         <child>
           <object class="AdwSpinRow" id="char_width_row"></object>
         </child>
@@ -72,7 +75,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="AdwSpinRow" id="padding_row"></object>
         </child>
         <child>
+          <object class="AdwSpinRow" id="corner_radius_row"></object>
+        </child>
+        <child>
           <object class="AdwActionRow" id="background_row">
+            <child type="suffix">
+              <object class="GtkButton" id="clear_background_button">
+                <property name="icon-name">edit-clear-symbolic</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+                <property name="valign">3</property>
+                <property name="tooltip-text" translatable="yes">跟随主题颜色</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkColorDialogButton" id="background_color">
                 <property name="valign">3</property>
@@ -89,6 +105,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="border_row">
             <child type="suffix">
+              <object class="GtkButton" id="clear_border_button">
+                <property name="icon-name">edit-clear-symbolic</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+                <property name="valign">3</property>
+                <property name="tooltip-text" translatable="yes">跟随主题颜色</property>
+              </object>
+            </child>
+            <child type="suffix">
               <object class="GtkColorDialogButton" id="border_color">
                 <property name="valign">3</property>
                 <property name="dialog">
@@ -104,6 +130,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="selected_row">
             <child type="suffix">
+              <object class="GtkButton" id="clear_selected_button">
+                <property name="icon-name">edit-clear-symbolic</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+                <property name="valign">3</property>
+                <property name="tooltip-text" translatable="yes">跟随主题颜色</property>
+              </object>
+            </child>
+            <child type="suffix">
               <object class="GtkColorDialogButton" id="selected_color">
                 <property name="valign">3</property>
                 <property name="dialog">
@@ -118,6 +154,16 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         </child>
         <child>
           <object class="AdwActionRow" id="text_row">
+            <child type="suffix">
+              <object class="GtkButton" id="clear_text_button">
+                <property name="icon-name">edit-clear-symbolic</property>
+                <style>
+                  <class name="flat"/>
+                </style>
+                <property name="valign">3</property>
+                <property name="tooltip-text" translatable="yes">跟随主题颜色</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkColorDialogButton" id="text_color">
                 <property name="valign">3</property>

@@ -1,9 +1,9 @@
-//! `miuni-dict`: import Rime, Mozc or generic TSV dictionaries.
+//! `miuni-dict`: import Rime-style YAML, Mozc or generic TSV dictionaries.
 //!
-//! Chinese defaults to Rime and Japanese defaults to Mozc:
+//! Chinese defaults to the Rime-style YAML importer and Japanese to Mozc:
 //!
 //! ```sh
-//! miuni-dict import --language zh --input luna_pinyin.dict.yaml --output zh.tsv
+//! miuni-dict import --language zh --input wanxiang.dict.yaml --output zh.tsv
 //! miuni-dict import --language ja --input dictionary00.txt --output ja.tsv
 //! ```
 //!
@@ -407,7 +407,7 @@ fn print_help() {
     println!("  --input, -i PATH     source file or directory; repeatable");
     println!("  --output, -o PATH    destination TSV; use - for stdout");
     println!("  --language, -l zh|ja  selects default format and filter");
-    println!("                        zh -> rime + Chinese ideographs");
+    println!("                        zh -> rime-style yaml + Chinese ideographs");
     println!("                        ja -> mozc + Japanese text");
     println!("  --format, -f FORMAT  rime | mozc | generic-tsv");
     println!("  --filter FILTER      chinese | japanese | none");
@@ -416,7 +416,7 @@ fn print_help() {
     println!("  --input, -i PATH     validate an existing Miuni TSV");
     println!();
     println!("examples:");
-    println!("  miuni-dict import -l zh -i luna_pinyin.dict.yaml -o data/local/zh-rime.tsv");
+    println!("  miuni-dict import -l zh -i zi.dict.yaml -o data/local/zh-wanxiang.tsv");
     println!("  miuni-dict import -l ja -i dictionary00.txt -o data/local/ja-mozc.tsv");
     println!("  miuni-dict import -l ja -i dictionary_oss/ -o data/local/ja-mozc.tsv");
     println!();

@@ -76,6 +76,9 @@ mod imp {
                     glib::subclass::Signal::builder("toast")
                         .param_types([String::static_type(), bool::static_type()])
                         .build(),
+                    glib::subclass::Signal::builder("saved")
+                        .param_types([bool::static_type()])
+                        .build(),
                 ]
             })
         }
@@ -283,10 +286,11 @@ impl SettingsController {
     }
 
     /// Persist the model on a worker thread; the result arrives via a toast.
-    pub fn save_async(&self) {
+    /// Returns whether a write was actually started.
+    pub fn save_async(&self) -> bool {
         if self.imp().saving.get() {
             self.toast(gettext("正在保存"), false);
-            return;
+            return false;
         }
         let issues = self.validate();
         if !issues.is_empty() {
@@ -295,12 +299,12 @@ impl SettingsController {
                 .map(|issue| format!("{}: {}", issue.path, issue.message))
                 .unwrap_or_default();
             self.toast(format!("{}: {first}", gettext("配置有误，未保存")), false);
-            return;
+            return false;
         }
         let Some((path, text)) =
             self.with_model(|model| (model.path().to_path_buf(), model.to_toml()))
         else {
-            return;
+            return false;
         };
         self.imp().saving.set(true);
         let cancellable = self.imp().cancellable.clone();
@@ -317,6 +321,7 @@ impl SettingsController {
                 }
             }
         });
+        true
     }
 
     fn finish_save(&self, result: Result<(), String>) {
@@ -325,10 +330,18 @@ impl SettingsController {
             Ok(()) => {
                 self.with_model_mut(SettingsModel::mark_saved);
                 self.refresh_dirty();
+                self.emit_by_name::<()>("saved", &[&true]);
                 self.toast(gettext("已保存；Miuni 会在下次按键时热重载"), false);
             }
-            Err(message) => self.toast(format!("{}: {message}", gettext("保存失败")), false),
+            Err(message) => {
+                self.emit_by_name::<()>("saved", &[&false]);
+                self.toast(format!("{}: {message}", gettext("保存失败")), false);
+            }
         }
+    }
+
+    pub fn saving(&self) -> bool {
+        self.imp().saving.get()
     }
 
     pub fn validate(&self) -> Vec<Issue> {
@@ -395,6 +408,21 @@ impl SettingsController {
                     .and_then(|value| value.get::<bool>().ok())
                     .unwrap_or(false);
                 f(&this, &message, undo);
+            }
+            None
+        })
+    }
+
+    /// Emitted after a background write finishes, with `true` on success.
+    pub fn connect_saved<F: Fn(&Self, bool) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        let weak = self.downgrade();
+        self.connect_local("saved", false, move |values| {
+            if let Some(this) = weak.upgrade() {
+                let success = values
+                    .get(1)
+                    .and_then(|value| value.get::<bool>().ok())
+                    .unwrap_or(false);
+                f(&this, success);
             }
             None
         })

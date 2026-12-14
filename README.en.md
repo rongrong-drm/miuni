@@ -8,7 +8,7 @@
 
 A Rust Wayland input method that does not depend on the IBus, Fcitx, or Rime runtimes.
 
-Current stage: **English, Chinese full Pinyin / Ziran double Pinyin, the Wubi New Century engine, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language fonts for Chinese/Japanese candidates, three-language weighted mixing, config/dictionary hot reload, U/V temporary modes, and multiple user dictionaries with the candidate menu are all wired in**. Dictionary import goes through `miuni-dict` uniformly: Rime is the default for Chinese, Mozc for Japanese; code tables are not bundled, for licensing reasons.
+Current stage: **English, Chinese full Pinyin / Ziran double Pinyin, the Wubi 98 engine, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language fonts for Chinese/Japanese candidates, three-language weighted mixing, config/dictionary hot reload, U/V temporary modes, and multiple user dictionaries with the candidate menu are all wired in**. Chinese ships with the MIT base lexicon plus Wanxiang Pinyin, Wubi uses the bundled Shuishan Wubi 98 dictionary by default, and Japanese ships with the full Mozc dictionary, all distributed with the app.
 
 ## Decisions
 
@@ -19,7 +19,10 @@ Current stage: **English, Chinese full Pinyin / Ziran double Pinyin, the Wubi Ne
 - Chinese: Ziran double Pinyin, Wubi 86.
 - Japanese: romaji; kana keyboard layouts are not supported.
 - Mixing: joint segmentation within a single preedit.
-- Dictionaries: permissive licenses preferred, plus a generic importer.
+- Dictionaries: permissive licenses preferred, with upstream, commit and license
+  recorded per source; Chinese defaults to Wanxiang Pinyin (CC BY 4.0), Wubi to
+  Shuishan's Wubi 98 dictionary (GPL-3.0 plus upstream notices), and Japanese to
+  Mozc, with a generic importer as well.
 
 See [`docs/design.md`](docs/design.md) for the full architecture.
 
@@ -83,7 +86,7 @@ Then move focus to any input field that supports `text-input-v3`:
 > 108-key US layout: it reads the XKB keymap niri sends, and logs
 > `keymap ready: layouts [English (US)]` so the active layout is visible.
 
-The candidate window uses niri's native input-method popup and does not depend on GTK/Qt. Candidates pick a font per language: Chinese uses the **bundled MiSans Medium** (`candidates.font`) and Japanese uses the **bundled Noto Sans CJK JP** (`candidates.japanese_font`), so the same Unicode character is never confused when the Chinese and Japanese glyph standards differ. Both font files are compiled into the daemon binary, so no system fonts are looked up at startup; they can still be overridden with `--font PATH` / `--ja-font PATH` or config keys. Only if the bundled fonts fail to resolve does it fall back to the ASCII bitmap font.
+The candidate window uses niri's native input-method popup and does not depend on GTK/Qt. Candidates pick a font per language: Chinese uses the **bundled MiSans Medium** (`candidates.font`) and Japanese uses the **bundled Noto Sans CJK JP** (`candidates.japanese_font`), so the same Unicode character is never confused when the Chinese and Japanese glyph standards differ. Characters missing from MiSans/Noto fall back per glyph to the bundled **Lorchin Sans (落尘无衬) P0/P2** fonts instead of rendering blank. All font files are compiled into the daemon binary, so no system fonts are looked up at startup; they can still be overridden with `--font PATH` / `--ja-font PATH` or config keys. Only if the bundled fonts fail to resolve does it fall back to the ASCII bitmap font.
 
 ## 1+1+1 Mode
 
@@ -128,37 +131,38 @@ cargo run -p miuni-daemon -- --zh-scheme pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --double-pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --shuangpin ziranma
 
-# 新世纪五笔（需要自备码表，见下）
-cargo run -p miuni-daemon -- --zh-scheme wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+# 五笔 98（默认使用内置水杉 98 五笔词库）
+cargo run -p miuni-daemon -- --zh-scheme wubi
 
 # 拼音和五笔同时参与同一段组字
-cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi
+
+# 使用自定义五笔码表替换内置词库
+cargo run -p miuni-daemon -- --zh-scheme wubi \
+  --wubi-table data/local/my-wubi.tsv
 
 # 候选输出繁体中文
 cargo run -p miuni-daemon -- --traditional
 ```
 
-- The bundled full-Pinyin lexicon has 72,994 lines covering all CJK Unified Ideograph blocks
-  of Unicode 18.0, including single-character readings and 20,000 high-frequency words.
+- The bundled MIT base lexicon has 72,994 lines (single-character readings and 20,000
+  high-frequency words); it is merged with about 1.73 million lines of the Wanxiang
+  Pinyin core lexicon, covering all CJK Unified Ideograph blocks of Unicode 18.0.
 - `--traditional` (config `zh.traditional = true`) converts Chinese candidates to Traditional Chinese.
   Words in the bundled lexicon are converted whole (`头发` → `頭髮`, `干净` → `乾淨`); anything not
   in the lexicon falls back to a per-character table. The OpenCC tables are bundled with the project, so there is no runtime OpenCC dependency.
-- The recommended Chinese dictionary source is **Rime**: import with `miuni-dict import -l zh` and
-  set `zh.pinyin.dictionary`; it is merged on top of the bundled lexicon.
+- Chinese uses the bundled **Wanxiang Pinyin** core lexicon by default (CC BY 4.0,
+  attributed to amzxyz; see [`data/README.md`](data/README.md) for source and
+  conversion). To update or extend it, import with `miuni-dict import -l zh` and set
+  `zh.pinyin.dictionary`; it is merged on top of the bundled lexicon.
 - Double Pinyin currently implements only Ziranma; `DoublePinyinScheme` is a standalone interface —
   adding Xiaohe/Microsoft/Sogou only needs a new scheme implementation and a registration entry; the lexicon stays full-Pinyin, so the two do not interfere.
-- Wubi currently implements only the New Century version; `WubiVersion` is likewise a standalone
-  interface, so versions 86/98 only need a version implementation and a code table.
-- **No Wubi code table is bundled**: the New Century code table is copyrighted by Wangda and
-  prohibits commercial use, which conflicts with this project's license. Use `tools/import_wubi06.py` to import it yourself:
-
-  ```sh
-  tools/import_wubi06.py --output data/local/wubi-new-century.tsv
-  ```
-
-  See [`data/README.md`](data/README.md).
+- Wubi currently implements the 98 version; by default it uses the
+  bundled **Shuishan Wubi 98 dictionary** (GPL-3.0 plus upstream notices; see
+  [`data/README.md`](data/README.md)). `WubiVersion` is likewise a standalone interface,
+  so other versions only need a version implementation and a code table.
+- A non-empty `zh.wubi.table` replaces the bundled Wubi dictionary; custom tables use
+  `code<TAB>surface<TAB>weight`.
 
 ## Japanese
 
@@ -182,24 +186,28 @@ cargo run -p miuni-daemon -- --slots ja,ja,ja --kyujitai
 - Holding Shift or enabling Caps Lock outputs full-width katakana: `KANI` → `カニ`. XKB reports
   an uppercase keysym in both cases, so no extra protocol state is needed.
 - `--no-katakana-shift` turns off katakana mode.
-- The default Japanese dictionary source is **Mozc**: import with `miuni-dict import -l ja` and set
-  `ja.dictionary` to enable kana → kanji conversion.
-- Without a Japanese dictionary only kana is produced; whole-sentence kana → kanji conversion is not implemented yet.
+- Japanese uses the bundled full **Mozc** OSS dictionary by default (BSD-3-Clause plus
+  IPAdic and other notices), so kana → kanji conversion works out of the box.
+  A non-empty `ja.dictionary` replaces it with your own import.
+- Conversion is still segment/word based; whole-sentence kana → kanji conversion is not
+  implemented yet.
 
 ## Dictionary Import
 
-Everything goes through `miuni-dict`, with the defaults chosen per language:
+Chinese and Japanese dictionaries are already bundled, so a normal install needs no
+import. `miuni-dict` is for updating, replacing or importing your own data; the default
+format is chosen per language:
 
 ```sh
-# 中文默认 Rime
+# Chinese: Rime-style YAML (optional, merged on top of the bundled lexicon)
 cargo run -p miuni-dict-cli -- import -l zh \
-  -i luna_pinyin.dict.yaml -o data/local/zh-rime.tsv
+  -i zi.dict.yaml -o data/local/zh-wanxiang.tsv
 
-# 日文默认 Mozc
+# Japanese: Mozc (optional, replaces the bundled Mozc lexicon)
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary00.txt -o data/local/ja-mozc.tsv
 
-# Mozc 的 dictionary00..09 可以直接给目录
+# Mozc dictionary00..09 can be passed as a directory
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary_oss/ -o data/local/ja-mozc.tsv
 ```
@@ -208,21 +216,27 @@ cargo run -p miuni-dict-cli -- import -l ja \
 - `-l ja` defaults to the `mozc` format plus a kanji/kana filter.
 - `--format generic-tsv` and `--filter none` are also supported.
 - The import result is Miuni's TSV: `code<TAB>surface<TAB>weight`.
-- Nothing is downloaded; copyright and licensing are the user's responsibility. Mozc is BSD, while the various Rime lexicons carry different licenses.
+- The importer itself downloads nothing; the bundled data's upstream, commit and
+  licenses are recorded in [`data/README.md`](data/README.md).
 
-Enable it in the config file:
+Override the bundled dictionaries in the config file:
 
 ```toml
 [zh.pinyin]
-# 合并到内置拼音词库之上
-dictionary = "data/local/zh-rime.tsv"
+# merged on top of the bundled MIT + Wanxiang Pinyin lexicon
+dictionary = "data/local/zh-wanxiang.tsv"
+
+[zh.wubi]
+version = "98"
+# empty = bundled Shuishan Wubi 98 dictionary; non-empty replaces it
+table = "data/local/my-wubi.tsv"
 
 [ja]
-# 假名读音 -> 汉字/假名
+# non-empty replaces the bundled Mozc lexicon; empty = bundled full Mozc
 dictionary = "data/local/ja-mozc.tsv"
 ```
 
-Once a Japanese dictionary is enabled, lowercase romaji is first converted to kana and then looked up: `kani` → `蟹` (`かに` is still kept among the candidates);
+With the bundled Mozc lexicon, lowercase romaji is first converted to kana and then looked up: `kani` → `蟹` (`かに` is still kept among the candidates);
 holding Shift/Caps Lock still forces katakana output and skips the kanji lookup.
 
 ## User Dictionaries
@@ -235,8 +249,8 @@ cargo run -p miuni-dict-cli -- user create 工作
 
 # 导入已有 TSV（多个 --input 可合并）
 cargo run -p miuni-dict-cli -- user import 工作 -i my-words.tsv -l zh
-# 也可以导入 Rime / Mozc
-cargo run -p miuni-dict-cli -- user import 工作 -i luna_pinyin.dict.yaml -l zh -f rime
+# Rime-style YAML / Mozc can also be imported
+cargo run -p miuni-dict-cli -- user import 工作 -i zi.dict.yaml -l zh -f rime
 
 # 单条添加
 cargo run -p miuni-dict-cli -- user add 工作 nihao 你好
@@ -269,6 +283,11 @@ Candidate list operations:
 
 - **Right-clicking a candidate** opens a menu: `删除「词」`, `置顶「词」`.
 - Left-clicking a candidate commits it directly.
+- **Scroll the mouse wheel over the candidate window** to move the highlight row
+  by row; the horizontal wheel never changes the selection. While the pointer
+  is over the popup the wheel does not reach the application underneath.
+  Wayland does not let a client capture the pointer globally, so once the
+  pointer leaves the popup the wheel belongs to the application again.
 - If your environment does not deliver pointer events to the input method's candidate window, press `Menu` or `Shift+F10` to open the same menu.
 - **Words already in the system dictionary are neither deleted nor pinned**; a message notes that they "belong to the system dictionary".
 - Deletion only affects user dictionaries; pinning writes the current raw code and candidate word to `user_dict.default` and gives it the highest weight.
@@ -454,7 +473,7 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-dictionary = "data/local/zh-rime.tsv"
+dictionary = "data/local/zh-wanxiang.tsv"
 
 [ja]
 katakana_on_shift = true
@@ -474,9 +493,20 @@ font = ""
 japanese_font = ""
 
 [popup]
-background = "0xff20242c"
-selected = "0xff3b82f6"
+theme = "auto"
+corner_radius = 16
+background = "0x00000000"
+selected = "0x00000000"
 ```
+
+The candidate popup is drawn in Material 3: light/dark palettes, a rounded panel,
+and a tonal pill for the selected row. The light theme's accent is `#66CCFF`,
+with the remaining surface colours tuned to match. The popup renders at the
+display's scale (including fractional 1.25/1.5x): a higher-resolution buffer is
+presented with `set_buffer_scale`, so text stays sharp. `theme = "auto"` follows
+the desktop (GTK settings, the GNOME `color-scheme` key, or the freedesktop
+portal; `MIUNI_POPUP_THEME=light|dark` overrides it). Leaving a colour at
+`0x00000000` uses the theme colour.
 
 Unknown keys, unknown sections, type errors, and unknown enum values make startup fail; path fields support `~/`.
 
@@ -496,7 +526,7 @@ crates/miuni-cjk       CJK 统一表意文字区段（Unicode 18.0）
 crates/miuni-dict      TSV 码表/词库、前缀查询、CJK 过滤
 crates/miuni-english   英文补全模块
 crates/miuni-pinyin    中文全拼与双拼（自然码）
-crates/miuni-wubi      中文五笔引擎（新世纪版）
+crates/miuni-wubi      中文五笔引擎（98 版）
 crates/miuni-romaji    日文罗马字 → 假名/片假名
 crates/miuni-variant   汉字变体：简体 ↔ 繁体、日文旧字体
 crates/miuni-engine    组字协调器
@@ -506,7 +536,7 @@ crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK
 crates/miuni-protocol  直接 Wayland 协议绑定
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
-apps/miuni-dict        词典导入 CLI（Rime / Mozc / 通用 TSV）
+apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）
 apps/miuni-keytest     低层 virtual-keyboard 测试工具
 apps/miuni-langid-eval 语言先验准确率与延迟评估
 data/                  可再分发的词典数据与许可证

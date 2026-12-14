@@ -36,9 +36,9 @@
 | `zh.traditional` | bool | `false` | 已生效 | 否 | 把中文候选转换成繁体中文（词语级优先，单字回退） |
 | `zh.pinyin.double_pinyin` | bool | `false` | 已生效 | 是 | 双拼开关；关闭时为全拼 |
 | `zh.pinyin.double_pinyin_scheme` | enum(ziranma) | `ziranma` | 已生效 | 是 | 双拼方案；当前只实现自然码 |
-| `zh.pinyin.dictionary` | string | `` | 已生效 | 是 | 额外的拼音 TSV 词库路径，同名条目覆盖内置词库 |
-| `zh.wubi.version` | enum(new-century) | `new-century` | 已生效 | 是 | 五笔版本；当前只实现新世纪版 |
-| `zh.wubi.table` | string | `` | 已生效 | 是 | 新世纪五笔 TSV 码表路径；因版权原因不内置 |
+| `zh.pinyin.dictionary` | string | `` | 已生效 | 是 | 额外的拼音 TSV 词库路径；留空使用内置 MIT + 万象拼音词库，同名条目覆盖内置词库 |
+| `zh.wubi.version` | enum(98) | `98` | 已生效 | 是 | 五笔版本；当前实现 98 版 |
+| `zh.wubi.table` | string | `` | 已生效 | 是 | 五笔 98 TSV 码表路径；留空使用内置水杉输入法 98 五笔词库 |
 
 ## ja
 
@@ -47,7 +47,7 @@
 | `ja.romaji.standard` | enum(hepburn|kunrei|nihon) | `hepburn` | 已生效 | 是 | 罗马字标准；输入同时兼容平文式、训令式、日本式拼写 |
 | `ja.katakana_on_shift` | bool | `true` | 已生效 | 是 | 大写锁定或按住 Shift 时输出全角片假名 |
 | `ja.kyujitai` | bool | `false` | 已生效 | 否 | 把日文汉字候选转换成旧字体（kyūjitai），例如 広 → 廣 |
-| `ja.dictionary` | string | `` | 已生效 | 是 | Mozc 导入的 TSV 日语词典路径（假名读音 → 汉字/假名） |
+| `ja.dictionary` | string | `` | 已生效 | 是 | Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用内置全量 Mozc 词库 |
 
 ## user_dict
 
@@ -73,21 +73,23 @@
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `candidates.page_size` | int 1..10 | `5` | 预留 | 否 | 候选窗口每页显示数量 |
-| `candidates.font` | string | `` | 已生效 | 是 | 中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium |
-| `candidates.japanese_font` | string | `` | 已生效 | 是 | 日文字体路径；留空使用内置 Noto Sans CJK JP |
+| `candidates.font` | string | `` | 已生效 | 是 | 中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium，缺字回退到内置落尘无衬 |
+| `candidates.japanese_font` | string | `` | 已生效 | 是 | 日文字体路径；留空使用内置 Noto Sans CJK JP，缺字回退到内置落尘无衬 |
 
 ## popup
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
+| `popup.theme` | enum(auto|light|dark) | `auto` | 已生效 | 否 | 深色/浅色主题：auto 跟随桌面，或强制 light / dark |
 | `popup.char_width` | int 6..32 | `12` | 已生效 | 否 | 候选窗口字符步进宽度（像素） |
 | `popup.line_height` | int 12..64 | `22` | 已生效 | 否 | 候选行高（像素） |
 | `popup.max_width` | int 120..2048 | `640` | 已生效 | 否 | 候选窗口最大宽度（像素） |
 | `popup.padding` | int 0..32 | `8` | 已生效 | 否 | 候选窗口内边距（像素） |
-| `popup.background` | color 0xAARRGGBB | `0xff20242c` | 已生效 | 否 | 候选窗口背景色，0xAARRGGBB |
-| `popup.border` | color 0xAARRGGBB | `0xff3a404b` | 已生效 | 否 | 候选窗口边框色，0xAARRGGBB |
-| `popup.selected` | color 0xAARRGGBB | `0xff3b82f6` | 已生效 | 否 | 选中行背景色，0xAARRGGBB |
-| `popup.text` | color 0xAARRGGBB | `0xfff3f4f6` | 已生效 | 否 | 候选文本颜色，0xAARRGGBB |
+| `popup.corner_radius` | int 0..32 | `16` | 已生效 | 否 | Material 3 候选面板圆角半径（像素） |
+| `popup.background` | color 0xAARRGGBB | `0x00000000` | 已生效 | 否 | 候选窗口背景色覆盖，0xAARRGGBB；0 跟随主题 |
+| `popup.border` | color 0xAARRGGBB | `0x00000000` | 已生效 | 否 | 候选窗口边框色覆盖，0xAARRGGBB；0 跟随主题 |
+| `popup.selected` | color 0xAARRGGBB | `0x00000000` | 已生效 | 否 | 选中行背景色覆盖，0xAARRGGBB；0 跟随主题 |
+| `popup.text` | color 0xAARRGGBB | `0x00000000` | 已生效 | 否 | 候选文本颜色覆盖，0xAARRGGBB；0 跟随主题 |
 
 ## reload
 
@@ -134,8 +136,8 @@ symbols = true
 enabled = true
 
 [candidates]
-font = ""               # 留空 = 内置 MiSans Medium
-japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP
+font = ""               # 留空 = 内置 MiSans Medium（缺字回退落尘无衬）
+japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP（缺字回退落尘无衬）
 
 [zh]
 schemes = ["pinyin"]
@@ -144,16 +146,19 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-dictionary = "~/miuni/zh-rime.tsv"
+# 留空 = 内置 MIT + 万象拼音词库；非空时合并覆盖
+dictionary = ""
 
 [zh.wubi]
-version = "new-century"
-table = "~/miuni/wubi-new-century.tsv"
+version = "98"
+# 留空 = 内置水杉输入法 98 五笔词库；非空时替换
+table = "~/miuni/wubi-98.tsv"
 
 [ja]
 katakana_on_shift = true
 kyujitai = true
-dictionary = "~/miuni/ja-mozc.tsv"
+# 留空 = 内置全量 Mozc 词库；非空时替换
+dictionary = ""
 
 [ja.romaji]
 standard = "hepburn"

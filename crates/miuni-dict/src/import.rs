@@ -1,7 +1,7 @@
 //! Dictionary importers for the formats Miuni recommends:
 //!
-//! * Rime `*.dict.yaml` for Chinese (the default Chinese source),
-//! * Mozc `dictionary*.txt` for Japanese (the default Japanese source),
+//! * Rime-style `*.dict.yaml` for Chinese (used by Wanxiang and Shuishan data),
+//! * Mozc `dictionary*.txt` for Japanese (the bundled Japanese source),
 //! * Miuni's own generic TSV.
 //!
 //! Importers only convert and filter; they never download anything. Users
@@ -41,7 +41,7 @@ impl ImportFormat {
         }
     }
 
-    /// Default format for a language: Rime for Chinese, Mozc for Japanese.
+    /// Default format for a language: Rime-style YAML for Chinese, Mozc for Japanese.
     pub fn default_for_language(language: &str) -> Option<Self> {
         match language.trim().to_ascii_lowercase().as_str() {
             "zh" | "zh-cn" | "chs" | "chinese" => Some(Self::Rime),

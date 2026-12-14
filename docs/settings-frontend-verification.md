@@ -112,13 +112,16 @@ candidate font zh: <built-in>/MiSans-Medium.ttf (collection index 0)
 candidate font ja: <built-in>/NotoSansCJKjp-Regular.otf (collection index 0)
 ```
 
+- MiSans/Noto 缺字时逐字回退到内置落尘无衬（Lorchin Sans）P0/P2
+  （`data/fonts/LorchinSansP0_merge_glyphs.ttf`、`LorchinSansP2_merge_glyphs.ttf`）。
 - `miuni-ui` 用 `include_bytes!` 把 `data/fonts/MiSans-Medium.ttf` 与
   `data/fonts/NotoSansCJKjp-Regular.otf` 编进二进制。
 - 查找顺序：显式配置路径 → 环境变量 → 内置字体 → 系统字体兜底。
 - `miuni-ui` 新增测试：默认使用内置字体；中文与日文字面渲染出的“直”像素不同。
 - 守护进程 release 二进制因此从约 3MB 增至 29MB；设置前端仍为 1.8MB（不依赖字体）。
-- 许可证：`data/licenses/MiSans-LICENSE.txt`、`data/licenses/NotoSansCJK-OFL.txt`。
-  关于窗口已注明使用 MiSans 与 Noto Sans CJK JP。
+- 许可证：`data/licenses/MiSans-LICENSE.txt`、`data/licenses/NotoSansCJK-OFL.txt`、
+  `data/licenses/LorchinSans-WTFPL.txt`。关于窗口已注明使用 MiSans、Noto Sans CJK JP
+  与落尘无衬（Lorchin Sans）。
 
 ## 9. 自查表
 

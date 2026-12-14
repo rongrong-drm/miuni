@@ -1,5 +1,11 @@
 //! Candidate popup renderer.
 //!
+//! The popup is drawn as a Material 3 surface: a rounded, anti-aliased panel
+//! in the theme's `surface-container` colour, a tonal pill behind the selected
+//! row and `on-surface` typography. The light palette accents the selection
+//! with `#66CCFF`. [`ColorScheme::detect`] follows the desktop's light/dark
+//! preference and [`PopupPalette::material`] exposes the colour roles.
+//!
 //! Two backends share the same layout:
 //!
 //! * a built-in 5x7 bitmap font for ASCII, with no dependencies;
@@ -10,10 +16,203 @@
 //! Both produce the same [`RenderedPopup`] (ARGB8888 pixels), so the Wayland
 //! layer does not care which one was used.
 
-pub const COLOR_BACKGROUND: u32 = 0xff20_242c;
-pub const COLOR_BORDER: u32 = 0xff3a_404b;
-pub const COLOR_SELECTED: u32 = 0xff3b_82f6;
-pub const COLOR_TEXT: u32 = 0xfff3_f4f6;
+pub const COLOR_BACKGROUND: u32 = 0xfff5_fafd;
+pub const COLOR_BORDER: u32 = 0xffc3_dbe8;
+pub const COLOR_SELECTED: u32 = 0xff66_ccff;
+pub const COLOR_TEXT: u32 = 0xff0b_1a22;
+
+/// Material 3 colour roles for the two appearance modes.
+///
+/// Light mode uses Miuni's `#66CCFF` accent for the selected pill and cool
+/// surface/typography tones that match it. Dark mode keeps the baseline
+/// Material 3 dark surface tokens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopupPalette {
+    pub background: u32,
+    pub border: u32,
+    pub selected: u32,
+    pub selected_text: u32,
+    pub text: u32,
+    pub number: u32,
+}
+
+impl PopupPalette {
+    pub fn material(scheme: ColorScheme) -> Self {
+        match scheme {
+            ColorScheme::Light => Self {
+                background: COLOR_BACKGROUND,
+                border: COLOR_BORDER,
+                selected: COLOR_SELECTED,
+                selected_text: 0xff00_344a,
+                text: COLOR_TEXT,
+                number: 0xff4a_5f6b,
+            },
+            ColorScheme::Dark => Self {
+                background: 0xff21_1f26,
+                border: 0xff49_454f,
+                selected: 0xff4a_4458,
+                selected_text: 0xffe8_def8,
+                text: 0xffe6_e1e5,
+                number: 0xffca_c4d0,
+            },
+        }
+    }
+}
+
+/// Which Material 3 appearance the popup should use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorScheme {
+    Light,
+    Dark,
+}
+
+impl ColorScheme {
+    /// Parse a forced scheme name, as used by `popup.theme`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            _ => None,
+        }
+    }
+
+    /// Follow the desktop appearance.
+    ///
+    /// The order is deliberate: environment overrides, then the GNOME
+    /// `color-scheme` setting, then the GTK `settings.ini` preference, then the
+    /// freedesktop portal. The first conclusive answer wins; when nothing is
+    /// readable the Material light palette is used.
+    pub fn detect() -> Self {
+        if let Ok(value) = std::env::var("MIUNI_POPUP_THEME") {
+            if let Some(scheme) = Self::parse(&value) {
+                return scheme;
+            }
+        }
+        if let Ok(theme) = std::env::var("GTK_THEME") {
+            let theme = theme.to_ascii_lowercase();
+            if theme.contains("dark") {
+                return Self::Dark;
+            }
+            if theme.contains("light") {
+                return Self::Light;
+            }
+        }
+        Self::gsettings()
+            .or_else(Self::gtk_settings_ini)
+            .or_else(Self::portal)
+            .unwrap_or(Self::Light)
+    }
+
+    fn gsettings() -> Option<Self> {
+        let (success, text) = command_output(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "color-scheme"],
+        )?;
+        if !success {
+            return None;
+        }
+        if text.contains("prefer-dark") {
+            Some(Self::Dark)
+        } else if text.contains("prefer-light") {
+            Some(Self::Light)
+        } else {
+            None
+        }
+    }
+
+    fn gtk_settings_ini() -> Option<Self> {
+        let config_home = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+            })?;
+        for version in ["gtk-4.0", "gtk-3.0"] {
+            let path = config_home.join(version).join("settings.ini");
+            let Ok(text) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            for line in text.lines() {
+                let Some((key, value)) = line.split_once('=') else {
+                    continue;
+                };
+                if key.trim() != "gtk-application-prefer-dark-theme" {
+                    continue;
+                }
+                match value.trim().to_ascii_lowercase().as_str() {
+                    "1" | "true" => return Some(Self::Dark),
+                    "0" | "false" => return Some(Self::Light),
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+
+    fn portal() -> Option<Self> {
+        let (success, text) = command_output(
+            "gdbus",
+            &[
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+                "--method",
+                "org.freedesktop.portal.Settings.Read",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ],
+        )?;
+        if !success {
+            return None;
+        }
+        if text.contains("uint32 1") {
+            Some(Self::Dark)
+        } else if text.contains("uint32 2") {
+            Some(Self::Light)
+        } else {
+            None
+        }
+    }
+}
+
+/// Run a short-lived command and return `(success, stdout)`.
+///
+/// Detection happens on the UI thread when a text field is activated, so a
+/// stuck D-Bus or dconf daemon must not freeze the input method: the child is
+/// killed after [`THEME_COMMAND_TIMEOUT`].
+fn command_output(program: &str, args: &[&str]) -> Option<(bool, String)> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait().ok()? {
+            Some(status) => {
+                let mut text = String::new();
+                if let Some(mut stdout) = child.stdout.take() {
+                    let _ = stdout.read_to_string(&mut text);
+                }
+                return Some((status.success(), text));
+            }
+            None if started.elapsed() > THEME_COMMAND_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(5)),
+        }
+    }
+}
+
+const THEME_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Visual parameters of the candidate popup.
 ///
@@ -28,29 +227,68 @@ pub struct PopupStyle {
     pub max_width: i32,
     /// Inner padding, in pixels.
     pub padding: i32,
+    /// Corner radius of the panel and the selected row, in pixels.
+    pub corner_radius: i32,
+    /// Font size in buffer pixels.
+    pub font_px: i32,
+    /// Buffer pixels per logical pixel (1 for a standard display).
+    pub scale: i32,
     pub background: u32,
     pub border: u32,
     pub selected: u32,
+    pub selected_text: u32,
     pub text: u32,
+    pub number: u32,
 }
 
 impl Default for PopupStyle {
     fn default() -> Self {
+        let palette = PopupPalette::material(ColorScheme::Light);
         Self {
             char_width: 12,
             line_height: 22,
             max_width: 640,
             padding: 8,
-            background: COLOR_BACKGROUND,
-            border: COLOR_BORDER,
-            selected: COLOR_SELECTED,
-            text: COLOR_TEXT,
+            corner_radius: 16,
+            font_px: 18,
+            scale: 1,
+            background: palette.background,
+            border: palette.border,
+            selected: palette.selected,
+            selected_text: palette.selected_text,
+            text: palette.text,
+            number: palette.number,
         }
     }
 }
 
 impl PopupStyle {
     pub const MIN_WIDTH: i32 = 120;
+
+    /// Minimum width in buffer pixels for this scale.
+    pub fn min_width(&self) -> i32 {
+        Self::MIN_WIDTH.saturating_mul(self.scale.max(1))
+    }
+
+    /// Resize the geometry for a HiDPI buffer.
+    ///
+    /// The returned style is used to rasterize a buffer that is later
+    /// presented with `wl_surface.set_buffer_scale(scale)`, so the logical size
+    /// stays the same while glyphs are rendered at the display's native
+    /// resolution.
+    pub fn scaled(&self, scale: i32) -> Self {
+        let scale = scale.max(1);
+        Self {
+            char_width: self.char_width.saturating_mul(scale),
+            line_height: self.line_height.saturating_mul(scale),
+            max_width: self.max_width.saturating_mul(scale),
+            padding: self.padding.saturating_mul(scale),
+            corner_radius: self.corner_radius.saturating_mul(scale),
+            font_px: self.font_px.saturating_mul(scale),
+            scale,
+            ..*self
+        }
+    }
 }
 
 /// Which font a candidate row should use.
@@ -108,58 +346,47 @@ pub fn render_candidates_styled(
         .max()
         .unwrap_or(0);
     let width = (max_chars as i32 * style.char_width + style.padding * 3)
-        .clamp(PopupStyle::MIN_WIDTH, style.max_width);
+        .clamp(style.min_width(), style.max_width);
     let line_height = style.line_height;
     let height = lines.len() as i32 * line_height + style.padding * 2;
-    let mut pixels = vec![style.background; (width * height) as usize];
+    let mut pixels = vec![0u32; (width * height) as usize];
 
-    fill_rect(
-        &mut pixels,
-        width,
-        height,
-        0,
-        0,
-        width,
-        height,
-        style.border,
-    );
-    fill_rect(
-        &mut pixels,
-        width,
-        height,
-        1,
-        1,
-        width - 2,
-        height - 2,
-        style.background,
-    );
+    paint_panel(&mut pixels, width, height, style);
 
     for (index, line) in lines.iter().enumerate() {
         let y = style.padding + index as i32 * line_height;
-        if index == selected {
-            fill_rect(
-                &mut pixels,
-                width,
-                height,
-                4,
-                y - 3,
-                width - 8,
-                line_height,
-                style.selected,
-            );
+        let selected_row = index == selected;
+        if selected_row {
+            paint_selection(&mut pixels, width, height, y, style);
         }
 
         let max_width_chars = ((width - style.padding * 2) / style.char_width).max(1) as usize;
         let truncated: String = line.chars().take(max_width_chars).collect();
-        draw_text(
+        let (prefix, candidate) = split_line(&truncated, index);
+        let (prefix_color, text_color) = row_colors(selected_row, style);
+        let mut pen_x = style.padding;
+        draw_bitmap_text(
             &mut pixels,
             width,
             height,
-            style.padding,
+            pen_x,
             y,
-            &truncated,
-            style.text,
+            prefix,
+            prefix_color,
             style.char_width,
+            style.scale,
+        );
+        pen_x += prefix.chars().count() as i32 * style.char_width;
+        draw_bitmap_text(
+            &mut pixels,
+            width,
+            height,
+            pen_x,
+            y,
+            candidate,
+            text_color,
+            style.char_width,
+            style.scale,
         );
     }
 
@@ -171,8 +398,12 @@ pub fn render_candidates_styled(
 }
 
 /// A rasterizing font used for CJK candidate text.
+///
+/// Missing code points fall back to the bundled Lorchin Sans (落尘无衬)
+/// P0/P2 fonts before the primary face's `.notdef` is used.
 pub struct FontRenderer {
     font: fontdue::Font,
+    fallbacks: Vec<std::sync::Arc<fontdue::Font>>,
     collection_index: u32,
     path: std::path::PathBuf,
 }
@@ -191,8 +422,14 @@ impl std::fmt::Debug for FontRenderer {
 /// still win; the system list below is only a fallback.
 const BUNDLED_MISANS: &[u8] = include_bytes!("../../../data/fonts/MiSans-Medium.ttf");
 const BUNDLED_NOTO_CJK: &[u8] = include_bytes!("../../../data/fonts/NotoSansCJKjp-Regular.otf");
+const BUNDLED_LORCHIN_P0: &[u8] =
+    include_bytes!("../../../data/fonts/LorchinSansP0_merge_glyphs.ttf");
+const BUNDLED_LORCHIN_P2: &[u8] =
+    include_bytes!("../../../data/fonts/LorchinSansP2_merge_glyphs.ttf");
 const BUNDLED_MISANS_PATH: &str = "<built-in>/MiSans-Medium.ttf";
 const BUNDLED_NOTO_CJK_PATH: &str = "<built-in>/NotoSansCJKjp-Regular.otf";
+const BUNDLED_LORCHIN_P0_PATH: &str = "<built-in>/LorchinSansP0_merge_glyphs.ttf";
+const BUNDLED_LORCHIN_P2_PATH: &str = "<built-in>/LorchinSansP2_merge_glyphs.ttf";
 
 const CHINESE_FONTS: &[&str] = &[
     "/usr/share/fonts/TTF/MiSans-Medium.ttf",
@@ -249,20 +486,39 @@ impl FontRenderer {
         Self::from_bytes(&bytes, indices, path)
     }
 
+    fn parse_font(bytes: &[u8], collection_index: u32) -> Option<fontdue::Font> {
+        let settings = fontdue::FontSettings {
+            collection_index,
+            scale: 40.0,
+            ..fontdue::FontSettings::default()
+        };
+        fontdue::Font::from_bytes(bytes, settings).ok()
+    }
+
+    fn bundled_fallbacks() -> &'static [std::sync::Arc<fontdue::Font>] {
+        use std::sync::{Arc, OnceLock};
+        static FALLBACKS: OnceLock<Vec<Arc<fontdue::Font>>> = OnceLock::new();
+        FALLBACKS.get_or_init(|| {
+            [
+                (BUNDLED_LORCHIN_P0, BUNDLED_LORCHIN_P0_PATH),
+                (BUNDLED_LORCHIN_P2, BUNDLED_LORCHIN_P2_PATH),
+            ]
+            .into_iter()
+            .filter_map(|(bytes, _path)| Self::parse_font(bytes, 0).map(Arc::new))
+            .collect()
+        })
+    }
+
     fn from_bytes(
         bytes: &[u8],
         indices: &[u32],
         path: impl AsRef<std::path::Path>,
     ) -> Option<Self> {
         for &collection_index in indices {
-            let settings = fontdue::FontSettings {
-                collection_index,
-                scale: 40.0,
-                ..fontdue::FontSettings::default()
-            };
-            if let Ok(font) = fontdue::Font::from_bytes(bytes, settings) {
+            if let Some(font) = Self::parse_font(bytes, collection_index) {
                 return Some(Self {
                     font,
+                    fallbacks: Self::bundled_fallbacks().to_vec(),
                     collection_index,
                     path: path.as_ref().to_path_buf(),
                 });
@@ -344,8 +600,29 @@ impl FontRenderer {
         &self.path
     }
 
+    fn font_for_char(&self, ch: char) -> &fontdue::Font {
+        if self.font.has_glyph(ch) {
+            return &self.font;
+        }
+        for fallback in &self.fallbacks {
+            if fallback.has_glyph(ch) {
+                return fallback;
+            }
+        }
+        &self.font
+    }
+
+    #[cfg(test)]
+    fn has_glyph(&self, ch: char) -> bool {
+        self.font_for_char(ch).has_glyph(ch)
+    }
+
+    fn rasterize(&self, ch: char, px: f32) -> (fontdue::Metrics, Vec<u8>) {
+        self.font_for_char(ch).rasterize(ch, px)
+    }
+
     fn advance(&self, ch: char, px: f32) -> f32 {
-        self.font.metrics(ch, px).advance_width
+        self.font_for_char(ch).metrics(ch, px).advance_width
     }
 
     fn text_width(&self, text: &str, px: f32) -> i32 {
@@ -442,7 +719,7 @@ fn render_candidates_with_renderers(
         .enumerate()
         .map(|(index, candidate)| format!("{}. {}", index + 1, candidate))
         .collect();
-    let px = (style.line_height - 4).max(10) as f32;
+    let px = style.font_px.max(10) as f32;
     let max_text_width = (style.max_width - style.padding * 2 - 4).max(1);
     let widest = lines
         .iter()
@@ -450,31 +727,12 @@ fn render_candidates_with_renderers(
         .map(|(line, renderer)| renderer.text_width(line, px).min(max_text_width))
         .max()
         .unwrap_or(0);
-    let width = (widest + style.padding * 2 + 4).clamp(PopupStyle::MIN_WIDTH, style.max_width);
+    let width = (widest + style.padding * 2 + 4).clamp(style.min_width(), style.max_width);
     let line_height = style.line_height;
     let height = lines.len() as i32 * line_height + style.padding * 2;
-    let mut pixels = vec![style.background; (width * height) as usize];
+    let mut pixels = vec![0u32; (width * height) as usize];
 
-    fill_rect(
-        &mut pixels,
-        width,
-        height,
-        0,
-        0,
-        width,
-        height,
-        style.border,
-    );
-    fill_rect(
-        &mut pixels,
-        width,
-        height,
-        1,
-        1,
-        width - 2,
-        height - 2,
-        style.background,
-    );
+    paint_panel(&mut pixels, width, height, style);
 
     // A shared baseline keeps rows aligned when the two fonts have different
     // ascents.
@@ -492,17 +750,9 @@ fn render_candidates_with_renderers(
     for (index, line) in lines.iter().enumerate() {
         let renderer = renderers[index];
         let y = style.padding + index as i32 * line_height;
-        if index == selected {
-            fill_rect(
-                &mut pixels,
-                width,
-                height,
-                4,
-                y - 3,
-                width - 8,
-                line_height,
-                style.selected,
-            );
+        let selected_row = index == selected;
+        if selected_row {
+            paint_selection(&mut pixels, width, height, y, style);
         }
 
         let available = width - style.padding * 2;
@@ -517,30 +767,32 @@ fn render_candidates_with_renderers(
             used += advance;
         }
 
+        let (prefix, candidate) = split_line(&text, index);
+        let (prefix_color, text_color) = row_colors(selected_row, style);
         let baseline = y + ascent.round() as i32;
         let mut pen_x = style.padding;
-        for ch in text.chars() {
-            let (metrics, bitmap) = renderer.font.rasterize(ch, px);
-            let gx = pen_x + metrics.xmin;
-            let gy = baseline - metrics.ymin - metrics.height as i32;
-            for row in 0..metrics.height {
-                for column in 0..metrics.width {
-                    let coverage = bitmap[row * metrics.width + column];
-                    if coverage != 0 {
-                        blend_pixel(
-                            &mut pixels,
-                            width,
-                            height,
-                            gx + column as i32,
-                            gy + row as i32,
-                            style.text,
-                            coverage,
-                        );
-                    }
-                }
-            }
-            pen_x += metrics.advance_width.ceil() as i32;
-        }
+        pen_x += draw_font_text(
+            &mut pixels,
+            width,
+            height,
+            renderer,
+            px,
+            pen_x,
+            baseline,
+            prefix,
+            prefix_color,
+        );
+        draw_font_text(
+            &mut pixels,
+            width,
+            height,
+            renderer,
+            px,
+            pen_x,
+            baseline,
+            candidate,
+            text_color,
+        );
     }
 
     Some(RenderedPopup {
@@ -548,6 +800,110 @@ fn render_candidates_with_renderers(
         height,
         pixels,
     })
+}
+
+/// Paint the rounded Material 3 surface: a hairline outline around the
+/// theme's surface-container colour. Outside the rounded corners the pixels
+/// stay fully transparent so the compositor blends the popup with the
+/// application behind it.
+fn paint_panel(pixels: &mut [u32], width: i32, height: i32, style: &PopupStyle) {
+    let radius = style.corner_radius.clamp(0, width.min(height).max(0) / 2);
+    fill_round_rect(
+        pixels,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+        radius,
+        style.border,
+    );
+    if width > 2 && height > 2 {
+        fill_round_rect(
+            pixels,
+            width,
+            height,
+            1,
+            1,
+            width - 2,
+            height - 2,
+            (radius - 1).max(0),
+            style.background,
+        );
+    }
+}
+
+/// Paint the selected row as an inset Material 3 tonal pill.
+fn paint_selection(pixels: &mut [u32], width: i32, height: i32, row_y: i32, style: &PopupStyle) {
+    let inset = 3;
+    let row_height = (style.line_height - 2).max(1);
+    let radius = style.corner_radius.clamp(0, row_height / 2);
+    fill_round_rect(
+        pixels,
+        width,
+        height,
+        inset,
+        row_y + 1,
+        width - inset * 2,
+        row_height,
+        radius,
+        style.selected,
+    );
+}
+
+/// Split a rendered line into its numbered prefix (`1. `) and the candidate.
+fn split_line(line: &str, index: usize) -> (&str, &str) {
+    let prefix = format!("{}. ", index + 1);
+    let length = prefix.len().min(line.len());
+    (&line[..length], &line[length..])
+}
+
+fn row_colors(selected: bool, style: &PopupStyle) -> (u32, u32) {
+    if selected {
+        (style.selected_text, style.selected_text)
+    } else {
+        (style.number, style.text)
+    }
+}
+
+/// Rasterize a text run with a real font, returning the advance width used.
+#[allow(clippy::too_many_arguments)]
+fn draw_font_text(
+    pixels: &mut [u32],
+    width: i32,
+    height: i32,
+    renderer: &FontRenderer,
+    px: f32,
+    start_x: i32,
+    baseline: i32,
+    text: &str,
+    color: u32,
+) -> i32 {
+    let mut pen_x = start_x;
+    for ch in text.chars() {
+        let (metrics, bitmap) = renderer.rasterize(ch, px);
+        let gx = pen_x + metrics.xmin;
+        let gy = baseline - metrics.ymin - metrics.height as i32;
+        for row in 0..metrics.height {
+            for column in 0..metrics.width {
+                let coverage = bitmap[row * metrics.width + column];
+                if coverage != 0 {
+                    blend_pixel(
+                        pixels,
+                        width,
+                        height,
+                        gx + column as i32,
+                        gy + row as i32,
+                        color,
+                        coverage,
+                    );
+                }
+            }
+        }
+        pen_x += metrics.advance_width.ceil() as i32;
+    }
+    pen_x - start_x
 }
 
 fn blend_pixel(
@@ -562,19 +918,31 @@ fn blend_pixel(
     if x < 0 || y < 0 || x >= width || y >= height {
         return;
     }
-    let alpha = coverage as f32 / 255.0 * ((foreground >> 24) & 0xff) as f32 / 255.0;
+    let source_alpha = coverage as f32 / 255.0 * ((foreground >> 24) & 0xff) as f32 / 255.0;
+    if source_alpha <= 0.0 {
+        return;
+    }
     let index = (y * width + x) as usize;
     let background = pixels[index];
+    let background_alpha = ((background >> 24) & 0xff) as f32 / 255.0;
+    let out_alpha = source_alpha + background_alpha * (1.0 - source_alpha);
+    if out_alpha <= 0.0 {
+        return;
+    }
     let blend = |shift: u32| {
         let fg = ((foreground >> shift) & 0xff) as f32;
         let bg = ((background >> shift) & 0xff) as f32;
-        (fg * alpha + bg * (1.0 - alpha)).round() as u32
+        ((fg * source_alpha + bg * background_alpha * (1.0 - source_alpha)) / out_alpha)
+            .round()
+            .clamp(0.0, 255.0) as u32
     };
-    pixels[index] = (background & 0xff00_0000) | (blend(16) << 16) | (blend(8) << 8) | blend(0);
+    let alpha = (out_alpha * 255.0).round().clamp(0.0, 255.0) as u32;
+    pixels[index] = (alpha << 24) | (blend(16) << 16) | (blend(8) << 8) | blend(0);
 }
 
+/// Fill an anti-aliased rounded rectangle with source-over compositing.
 #[allow(clippy::too_many_arguments)]
-fn fill_rect(
+fn fill_round_rect(
     pixels: &mut [u32],
     width: i32,
     height: i32,
@@ -582,19 +950,51 @@ fn fill_rect(
     y: i32,
     rect_width: i32,
     rect_height: i32,
+    radius: i32,
     color: u32,
 ) {
+    if rect_width <= 0 || rect_height <= 0 {
+        return;
+    }
+    let radius = radius.clamp(0, rect_width.min(rect_height) / 2) as f32;
     let x_end = (x + rect_width).min(width);
     let y_end = (y + rect_height).min(height);
+    let left = x as f32;
+    let top = y as f32;
+    let w = rect_width as f32;
+    let h = rect_height as f32;
     for py in y.max(0)..y_end {
         for px in x.max(0)..x_end {
-            pixels[(py * width + px) as usize] = color;
+            let coverage =
+                rounded_rect_coverage(px as f32 + 0.5, py as f32 + 0.5, left, top, w, h, radius);
+            if coverage > 0.0 {
+                blend_pixel(
+                    pixels,
+                    width,
+                    height,
+                    px,
+                    py,
+                    color,
+                    (coverage * 255.0).round() as u8,
+                );
+            }
         }
     }
 }
 
+/// Signed-distance coverage in `0..=1` for a rounded rectangle.
+fn rounded_rect_coverage(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, radius: f32) -> f32 {
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.5;
+    let qx = (px - cx).abs() - (w * 0.5 - radius);
+    let qy = (py - cy).abs() - (h * 0.5 - radius);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let distance = outside + qx.max(qy).min(0.0) - radius;
+    (0.5 - distance).clamp(0.0, 1.0)
+}
+
 #[allow(clippy::too_many_arguments)]
-fn draw_text(
+fn draw_bitmap_text(
     pixels: &mut [u32],
     width: i32,
     height: i32,
@@ -603,21 +1003,24 @@ fn draw_text(
     text: &str,
     color: u32,
     char_width: i32,
+    scale: i32,
 ) {
+    let cell = (2 * scale.max(1)).max(1);
     for (index, ch) in text.chars().enumerate() {
         let glyph = glyph(ch);
         let glyph_x = x + index as i32 * char_width;
         for (row, bits) in glyph.iter().enumerate() {
             for column in 0..5 {
                 if bits & (1 << (4 - column)) != 0 {
-                    fill_rect(
+                    fill_round_rect(
                         pixels,
                         width,
                         height,
-                        glyph_x + column * 2,
-                        y + row as i32 * 2,
-                        2,
-                        2,
+                        glyph_x + column * cell,
+                        y + row as i32 * cell,
+                        cell,
+                        cell,
+                        0,
                         color,
                     );
                 }
@@ -697,6 +1100,45 @@ mod tests {
     }
 
     #[test]
+    fn material_palettes_follow_the_scheme() {
+        let light = PopupPalette::material(ColorScheme::Light);
+        let dark = PopupPalette::material(ColorScheme::Dark);
+        assert_ne!(light.background, dark.background);
+        assert_ne!(light.text, dark.text);
+        assert_eq!(ColorScheme::parse("dark"), Some(ColorScheme::Dark));
+        assert_eq!(ColorScheme::parse("light"), Some(ColorScheme::Light));
+        assert_eq!(ColorScheme::parse("auto"), None);
+    }
+
+    #[test]
+    fn hidpi_style_scales_the_buffer() {
+        let base = PopupStyle::default();
+        let doubled = base.scaled(2);
+        assert_eq!(doubled.scale, 2);
+        assert_eq!(doubled.line_height, base.line_height * 2);
+        assert_eq!(doubled.font_px, base.font_px * 2);
+        assert_eq!(doubled.min_width(), base.min_width() * 2);
+
+        let candidates = vec!["hello".to_owned()];
+        let normal = render_candidates_styled(&candidates, 0, &base).unwrap();
+        let hidpi = render_candidates_styled(&candidates, 0, &doubled).unwrap();
+        assert_eq!(hidpi.width, normal.width * 2);
+        assert_eq!(hidpi.height, normal.height * 2);
+    }
+
+    #[test]
+    fn rounded_corners_are_transparent() {
+        let rendered = render_candidates(&["hello".into()], 0).unwrap();
+        let width = rendered.width;
+        let height = rendered.height;
+        assert_eq!(rendered.pixels.first().copied(), Some(0));
+        assert_eq!(
+            rendered.pixels.get((height * width - 1) as usize).copied(),
+            Some(0)
+        );
+    }
+
+    #[test]
     fn empty_candidates_have_no_popup() {
         assert!(render_candidates(&[], 0).is_none());
     }
@@ -719,6 +1161,27 @@ mod tests {
         assert!(japanese.is_bundled());
         assert_eq!(japanese.collection_index(), 0, "JP face in the collection");
         assert!(japanese.path().ends_with("NotoSansCJKjp-Regular.otf"));
+    }
+
+    #[test]
+    fn bundled_fonts_fallback_to_lorchin_for_missing_glyphs() {
+        let chinese = FontRenderer::discover_for(None, FontRole::Chinese).expect("bundled MiSans");
+        // MiSans lacks extension B (and the newest basic-block tail); Lorchin
+        // Sans P0/P2 cover them.
+        let missing = "𠀀";
+        assert!(!chinese.font.has_glyph('𠀀'));
+        assert!(chinese.has_glyph('𠀀'));
+        assert!(chinese.has_glyph('鿰'));
+
+        let style = PopupStyle::default();
+        let rendered = render_candidates_with_font(&[format!("{missing}鿰")], 0, &style, &chinese)
+            .expect("rendered");
+        let ink = rendered
+            .pixels
+            .iter()
+            .filter(|pixel| **pixel != style.background && **pixel != style.selected)
+            .count();
+        assert!(ink > 50, "expected fallback glyph pixels, got {ink}");
     }
 
     #[test]

@@ -141,7 +141,7 @@ edge_cost += -lambda_lang * prior[language][start]
 不需要人工标注，可以合成：
 
 ```text
-中文段：rime-ice / 万象 的拼音读音
+中文段：万象拼音的读音
 日文段：Mozc 读音、JMdict 假名
 英文段：Unlicense 词表 + MIT 频率表
 ```

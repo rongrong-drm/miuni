@@ -43,7 +43,10 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
 
   Adw.PreferencesGroup popup_group {
     title: _("候选窗口");
-    description: _("这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。");
+    description: _("这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。颜色设为“自动”时使用所选主题的 Material 3 配色。");
+
+    Adw.ComboRow theme_row {
+    }
 
     Adw.SpinRow char_width_row {
     }
@@ -57,7 +60,17 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     Adw.SpinRow padding_row {
     }
 
+    Adw.SpinRow corner_radius_row {
+    }
+
     Adw.ActionRow background_row {
+      [suffix]
+      Button clear_background_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("跟随主题颜色");
+      }
       [suffix]
       ColorDialogButton background_color {
         valign: center;
@@ -70,6 +83,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
 
     Adw.ActionRow border_row {
       [suffix]
+      Button clear_border_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("跟随主题颜色");
+      }
+      [suffix]
       ColorDialogButton border_color {
         valign: center;
         dialog: ColorDialog {
@@ -81,6 +101,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
 
     Adw.ActionRow selected_row {
       [suffix]
+      Button clear_selected_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("跟随主题颜色");
+      }
+      [suffix]
       ColorDialogButton selected_color {
         valign: center;
         dialog: ColorDialog {
@@ -91,6 +118,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     }
 
     Adw.ActionRow text_row {
+      [suffix]
+      Button clear_text_button {
+        icon-name: "edit-clear-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("跟随主题颜色");
+      }
       [suffix]
       ColorDialogButton text_color {
         valign: center;

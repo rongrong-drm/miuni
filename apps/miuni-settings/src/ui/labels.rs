@@ -31,10 +31,12 @@ pub fn option_title(path: &str) -> String {
         "candidates.page_size" => "每页候选数",
         "candidates.font" => "中文字体",
         "candidates.japanese_font" => "日文字体",
+        "popup.theme" => "候选窗主题",
         "popup.char_width" => "字符宽度",
         "popup.line_height" => "行高",
         "popup.max_width" => "最大宽度",
         "popup.padding" => "内边距",
+        "popup.corner_radius" => "圆角半径",
         "popup.background" => "背景色",
         "popup.border" => "边框色",
         "popup.selected" => "选中背景色",
@@ -119,7 +121,7 @@ pub fn double_pinyin_name(value: &str) -> String {
 
 pub fn wubi_version_name(value: &str) -> String {
     gettext(match value {
-        "new-century" => "新世纪",
+        "98" => "五笔 98",
         other => other,
     })
 }

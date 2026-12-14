@@ -189,6 +189,9 @@ stage_tree() {
     done
     install -m644 "$root/data/README.md" "$stage/usr/share/doc/miuni/DATA.md"
     cp -r "$root/data/licenses" "$stage/usr/share/doc/miuni/licenses"
+    cp -r "$root/data/upstream" "$stage/usr/share/doc/miuni/upstream"
+    install -m755 "$root/tools/build_bundled_dicts.sh" \
+        "$stage/usr/share/doc/miuni/build_bundled_dicts.sh"
     cp "$root/data/fonts/README.md" "$stage/usr/share/doc/miuni/fonts-README.md"
 
     {

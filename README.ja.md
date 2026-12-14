@@ -8,7 +8,7 @@
 
 IBus・Fcitx・Rime のランタイムに依存しない、Rust 製の Wayland 入力法プロジェクト。
 
-現時点の状況：**英語、中国語の全ピイン・自然码ツーピン、五筆新世紀エンジン、日本語ローマ字と Mozc 辞書による変換、中国語の簡体字⇄繁体字変換、日本語旧字体、中日別フォントの候補、三言語の加重混合、設定・辞書のホットリロード、U/V 一時モード、複数の個人辞書と候補メニューはすべて組み込み済み**。辞書のインポートは `miuni-dict` に統一されており、中国語はデフォルトで Rime、日本語はデフォルトで Mozc である。コード表はライセンスの関係で同梱していない。
+現時点の状況：**英語、中国語の全ピイン・自然码ツーピン、五筆 98 エンジン、日本語ローマ字と Mozc 辞書による変換、中国語の簡体字⇄繁体字変換、日本語旧字体、中日別フォントの候補、三言語の加重混合、設定・辞書のホットリロード、U/V 一時モード、複数の個人辞書と候補メニューはすべて組み込み済み**。中国語は MIT 基礎辞書と万象ピイン辞書、五筆はデフォルトで水杉入力法の 98 五筆辞書、日本語は Mozc 全量辞書をアプリと一緒に配布する。
 
 ## 確定済みの方針
 
@@ -19,7 +19,9 @@ IBus・Fcitx・Rime のランタイムに依存しない、Rust 製の Wayland �
 - 中国語：自然码ツーピン、五筆 86。
 - 日本語：ローマ字。かなキーボードレイアウトは対応しない。
 - 混合方式：同じ preedit の一区内で統合的に分かち書きを行う。
-- 辞書：寛容なライセンスを優先しつつ、汎用のインポータも提供する。
+- 辞書：寛容なライセンスを優先し、上流・コミット・ライセンスを個別に記録する。
+  中国語は万象ピイン（CC BY 4.0）、五筆は水杉入力法の 98 辞書（GPL-3.0 と上流の通知）、
+  日本語は Mozc をデフォルトとし、汎用のインポータも提供する。
 
 完全なアーキテクチャは [`docs/design.md`](docs/design.md) を参照。
 
@@ -83,7 +85,7 @@ cargo run -p miuni-daemon -- --demo
 > Miuni は 108 キー US 配列をコードに固定せず、niri が送る XKB keymap を読む。
 > 起動ログの `keymap ready: layouts [English (US)]` で現在の配列を確認できる。
 
-候補ウィンドウは niri ネイティブの input-method popup を使い、GTK/Qt に依存しない。候補のフォントは言語ごとに選ばれる：中国語は**同梱の MiSans Medium**（`candidates.font`）、日本語は**同梱の Noto Sans CJK JP**（`candidates.japanese_font`）を使い、同じ Unicode 文字でも中日で字形標準が異なる場合に混同されないようにしている。2 つのフォントファイルはデーモンとともにバイナリへコンパイルされ、起動時にシステムフォントを探さない。`--font PATH` / `--ja-font PATH` または設定項目で上書きできる。同梱フォントの解析に失敗した場合に限り、ASCII ビットマップフォントへフォールバックする。
+候補ウィンドウは niri ネイティブの input-method popup を使い、GTK/Qt に依存しない。候補のフォントは言語ごとに選ばれる：中国語は**同梱の MiSans Medium**（`candidates.font`）、日本語は**同梱の Noto Sans CJK JP**（`candidates.japanese_font`）を使い、同じ Unicode 文字でも中日で字形標準が異なる場合に混同されないようにしている。MiSans／Noto に無い文字は**同梱の落尘无衬（Lorchin Sans）P0/P2**へ 1 文字ずつフォールバックし、空白にならないようにしている。これらのフォントファイルはデーモンとともにバイナリへコンパイルされ、起動時にシステムフォントを探さない。`--font PATH` / `--ja-font PATH` または設定項目で上書きできる。同梱フォントの解析に失敗した場合に限り、ASCII ビットマップフォントへフォールバックする。
 
 ## 1+1+1 モード
 
@@ -128,37 +130,37 @@ cargo run -p miuni-daemon -- --zh-scheme pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --double-pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --shuangpin ziranma
 
-# 新世纪五笔（需要自备码表，见下）
-cargo run -p miuni-daemon -- --zh-scheme wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+# 五笔 98（默认使用内置水杉 98 五笔词库）
+cargo run -p miuni-daemon -- --zh-scheme wubi
 
 # 拼音和五笔同时参与同一段组字
-cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi
+
+# 使用自定义五笔码表替换内置词库
+cargo run -p miuni-daemon -- --zh-scheme wubi \
+  --wubi-table data/local/my-wubi.tsv
 
 # 候选输出繁体中文
 cargo run -p miuni-daemon -- --traditional
 ```
 
-- 全ピイン辞書は 72,994 行を内蔵し、Unicode 18.0 の CJK 統一表意文字の全ブロックをカバーする。単字の読みと
-  20,000 件の高頻度語を含む。
+- MIT 基礎辞書 72,994 行（単字の読みと 20,000 件の高頻度語）と、万象ピイン核心辞書
+  約 173 万行を内蔵し、Unicode 18.0 の CJK 統一表意文字の全ブロックをカバーする。
 - `--traditional`（設定 `zh.traditional = true`）は中国語の候補を繁体字に変換する。
   内蔵辞書の語は語単位で変換される（`头发` → `頭髮`、`干净` → `乾淨`）、辞書外の
   単字・語は文字単位の変換表へフォールバックする。変換表は OpenCC 由来で、プロジェクトに同梱され、実行時に OpenCC に依存しない。
-- 推奨される中国語辞書ソースは **Rime** である。`miuni-dict import -l zh` でインポートして
-  `zh.pinyin.dictionary` を設定すると、内蔵辞書の上にマージされる。
+- 中国語はデフォルトで内蔵の **万象ピイン** 核心辞書を使う（CC BY 4.0、著作者 amzxyz。
+  出典と変換方法は [`data/README.md`](data/README.md)）。更新・追加する場合は
+  `miuni-dict import -l zh` でインポートして `zh.pinyin.dictionary` を設定すると、
+  内蔵辞書の上にマージされる。
 - ツーピンは現時点では自然码のみを実装している。`DoublePinyinScheme` は独立したインターフェースであり、小鶴/微軟/搜狗を追加するには scheme の実装と
   登録項目を 1 つ足すだけでよく、辞書は完全なピインのまま保存され互いに影響しない。
-- 五筆は現時点では新世紀版のみを実装している。`WubiVersion` も同じく独立したインターフェースであり、86/98 版を追加するには
-  バージョン実装とコード表を足すだけである。
-- **五筆のコード表は同梱していない**：新世紀コード表の著作権は王码公司に属し商用利用が禁止されており、本プロジェクトのライセンスと
-  衝突する。`tools/import_wubi06.py` で自分でインポートできる：
-
-  ```sh
-  tools/import_wubi06.py --output data/local/wubi-new-century.tsv
-  ```
-
-  詳細は [`data/README.md`](data/README.md) を参照。
+- 五筆は現時点では 98 版を実装している。デフォルトでは内蔵の
+  **水杉入力法 98 五筆辞書**（GPL-3.0 と上流の通知、詳細は
+  [`data/README.md`](data/README.md)）を使う。`WubiVersion` も同じく独立した
+  インターフェースであり、他のバージョンを追加するにはバージョン実装とコード表を足すだけである。
+- `zh.wubi.table` が非空なら内蔵五筆辞書を置き換える。独自コード表は
+  `code<TAB>surface<TAB>weight` 形式で書く。
 
 ## 日本語
 
@@ -182,24 +184,27 @@ cargo run -p miuni-daemon -- --slots ja,ja,ja --kyujitai
 - Shift を押したままにするか Caps Lock を有効にすると全角カタカナを出力する：`KANI` → `カニ`。XKB は
   どちらの場合も大文字のキーシンボルを報告するため、追加のプロトコル状態は不要である。
 - `--no-katakana-shift` でカタカナモードを無効にできる。
-- 日本語辞書のデフォルトソースは **Mozc** である。`miuni-dict import -l ja` でインポートして
-  `ja.dictionary` を設定すれば、かな → 漢字変換ができる。
-- 日本語辞書がなければかなのみを出力する。現時点ではかな → 漢字の文単位変換は行わない。
+- 日本語はデフォルトで内蔵の **Mozc** OSS 全量辞書を使う（BSD-3-Clause と IPAdic などの
+  通知を含む）。そのため、インストール直後からかな → 漢字変換ができる。`ja.dictionary`
+  が非空の場合は自分のインポート結果で置き換える。
+- 変換はまだ文節・語単位であり、かな → 漢字の文単位変換は行わない。
 
 ## 辞書のインポート
 
-すべて `miuni-dict` に統一しており、デフォルト値は言語ごとに選ばれる：
+中国語・日本語の辞書は同梱済みのため、通常のインストールではインポート不要である。
+`miuni-dict` は更新・置き換え・独自データの取り込みに使う。デフォルト形式は言語ごとに
+選ばれる：
 
 ```sh
-# 中文默认 Rime
+# 中国語：Rime 形式 YAML（任意、内蔵辞書の上にマージ）
 cargo run -p miuni-dict-cli -- import -l zh \
-  -i luna_pinyin.dict.yaml -o data/local/zh-rime.tsv
+  -i zi.dict.yaml -o data/local/zh-wanxiang.tsv
 
-# 日文默认 Mozc
+# 日本語：Mozc（任意、内蔵 Mozc 辞書を置き換え）
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary00.txt -o data/local/ja-mozc.tsv
 
-# Mozc 的 dictionary00..09 可以直接给目录
+# Mozc の dictionary00..09 はディレクトリごと渡せる
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary_oss/ -o data/local/ja-mozc.tsv
 ```
@@ -208,21 +213,27 @@ cargo run -p miuni-dict-cli -- import -l ja \
 - `-l ja` はデフォルトで `mozc` 形式 + 漢字／かなフィルタ。
 - `--format generic-tsv`、`--filter none` もサポートしている。
 - インポート結果は Miuni の TSV そのもの：`code<TAB>surface<TAB>weight`。
-- いかなるデータもダウンロードせず、著作権とライセンスは利用者の責任とする。Mozc は BSD、Rime の各辞書はライセンスが異なる。
+- インポータ自身はデータをダウンロードしない。同梱データの上流・コミット・
+  ライセンスは [`data/README.md`](data/README.md) に記録している。
 
-設定ファイルで有効化する：
+設定ファイルで内蔵辞書を上書きする：
 
 ```toml
 [zh.pinyin]
-# 合并到内置拼音词库之上
-dictionary = "data/local/zh-rime.tsv"
+# 内蔵の MIT + 万象ピイン辞書の上にマージ
+dictionary = "data/local/zh-wanxiang.tsv"
+
+[zh.wubi]
+version = "98"
+# 空 = 内蔵水杉 98 五筆辞書；非空なら置き換え
+table = "data/local/my-wubi.tsv"
 
 [ja]
-# 假名读音 -> 汉字/假名
+# 非空なら内蔵 Mozc 辞書を置き換え；空 = 内蔵全量 Mozc
 dictionary = "data/local/ja-mozc.tsv"
 ```
 
-日本語辞書を有効にすると、小文字のローマ字は先にかなへ変換されてから辞書を引く：`kani` → `蟹`（候補には `かに` も残る）。
+同梱の Mozc 辞書では、小文字のローマ字は先にかなへ変換されてから辞書を引く：`kani` → `蟹`（候補には `かに` も残る）。
 Shift/Caps Lock を押したままの場合は引き続きカタカナを強制出力し、漢字は引かない。
 
 ## 個人辞書
@@ -235,8 +246,8 @@ cargo run -p miuni-dict-cli -- user create 工作
 
 # 导入已有 TSV（多个 --input 可合并）
 cargo run -p miuni-dict-cli -- user import 工作 -i my-words.tsv -l zh
-# 也可以导入 Rime / Mozc
-cargo run -p miuni-dict-cli -- user import 工作 -i luna_pinyin.dict.yaml -l zh -f rime
+# Rime 形式 YAML / Mozc もインポートできる
+cargo run -p miuni-dict-cli -- user import 工作 -i zi.dict.yaml -l zh -f rime
 
 # 单条添加
 cargo run -p miuni-dict-cli -- user add 工作 nihao 你好
@@ -269,6 +280,11 @@ default = "personal"  # 右键操作写入这个词库
 
 - **候補語を右クリック**するとメニューが開く：`删除「词」`（語を削除）、`置顶「词」`（語を先頭へ）。
 - 候補語を左クリックするとそのままコミットする。
+- **候補ウィンドウ上でマウスホイールを回す**と上下でハイライト行を移動する。
+  左右のホイールは候補を変更しない。ポインタが候補ウィンドウ上にある間、
+  ホイールは下のアプリへ渡らない。Wayland ではクライアントがポインタを
+  グローバルに捕捉できないため、ポインタが候補ウィンドウを離れると
+  ホイールはアプリのものに戻る。
 - 環境がポインタイベントを入力法の候補ウィンドウへ渡していない場合は、`Menu` キーまたは `Shift+F10` で同じメニューを開ける。
 - **システム辞書に既に存在する語は削除も先頭化もされず**、「システム辞書に属する」と通知される。
 - 削除は個人辞書にのみ影響する。先頭化は現在の元コードと候補語を `user_dict.default` に書き込み、最高の重みを与える。
@@ -454,7 +470,7 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-dictionary = "data/local/zh-rime.tsv"
+dictionary = "data/local/zh-wanxiang.tsv"
 
 [ja]
 katakana_on_shift = true
@@ -474,9 +490,20 @@ font = ""
 japanese_font = ""
 
 [popup]
-background = "0xff20242c"
-selected = "0xff3b82f6"
+theme = "auto"
+corner_radius = 16
+background = "0x00000000"
+selected = "0x00000000"
 ```
+
+候補ウィンドウは Material 3 で描画する：ライト／ダークの配色、角丸パネル、
+選択行のトーナルな pill。ライトテーマのアクセントは `#66CCFF` で、その他の
+面色もそれに合わせて調整している。候補ウィンドウはディスプレイのスケール
+（1.25／1.5 などの分数スケーリングを含む）で高解像度バッファを描画し、
+`set_buffer_scale` で提示するため文字がぼやけない。`theme = "auto"` は
+デスクトップに追従する（GTK 設定、GNOME の `color-scheme`、freedesktop portal
+の順。`MIUNI_POPUP_THEME=light|dark` で強制可能）。色を `0x00000000` のままに
+するとテーマ色を使う。
 
 未知のキー、未知のセクション、型エラー、未知の列挙値は起動を失敗させる。パス型のフィールドは `~/` をサポートする。
 
@@ -496,7 +523,7 @@ crates/miuni-cjk       CJK 统一表意文字区段（Unicode 18.0）
 crates/miuni-dict      TSV 码表/词库、前缀查询、CJK 过滤
 crates/miuni-english   英文补全模块
 crates/miuni-pinyin    中文全拼与双拼（自然码）
-crates/miuni-wubi      中文五笔引擎（新世纪版）
+crates/miuni-wubi      中文五笔引擎（98 版）
 crates/miuni-romaji    日文罗马字 → 假名/片假名
 crates/miuni-variant   汉字变体：简体 ↔ 繁体、日文旧字体
 crates/miuni-engine    组字协调器
@@ -506,7 +533,7 @@ crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK
 crates/miuni-protocol  直接 Wayland 协议绑定
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
-apps/miuni-dict        词典导入 CLI（Rime / Mozc / 通用 TSV）
+apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）
 apps/miuni-keytest     低层 virtual-keyboard 测试工具
 apps/miuni-langid-eval 语言先验准确率与延迟评估
 data/                  可再分发的词典数据与许可证

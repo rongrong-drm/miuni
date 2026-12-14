@@ -104,7 +104,7 @@ impl ChinesePage {
             &self.imp().wubi_version_row,
             &controller,
             "zh.wubi.version",
-            vec![("new-century", labels::wubi_version_name("new-century"))],
+            vec![("98", labels::wubi_version_name("98"))],
         );
 
         for (row, scheme) in [
@@ -218,15 +218,24 @@ impl SettingsPage for ChinesePage {
             &imp.wubi_version_row,
             &controller,
             "zh.wubi.version",
-            &[("new-century", labels::wubi_version_name("new-century"))],
+            &[("98", labels::wubi_version_name("98"))],
         );
         let dictionary = controller.get_text("zh.pinyin.dictionary");
-        imp.dictionary_row
-            .set_subtitle(&row::display_path(&dictionary));
+        let subtitle = if dictionary.trim().is_empty() {
+            gettext("内置 MIT + 万象拼音词库")
+        } else {
+            row::display_path(&dictionary)
+        };
+        imp.dictionary_row.set_subtitle(&subtitle);
         imp.clear_dictionary_button
             .set_sensitive(!dictionary.trim().is_empty());
         let table = controller.get_text("zh.wubi.table");
-        imp.wubi_table_row.set_subtitle(&row::display_path(&table));
+        let table_subtitle = if table.trim().is_empty() {
+            gettext("内置水杉 98 五笔词库")
+        } else {
+            row::display_path(&table)
+        };
+        imp.wubi_table_row.set_subtitle(&table_subtitle);
         imp.clear_table_button
             .set_sensitive(!table.trim().is_empty());
     }

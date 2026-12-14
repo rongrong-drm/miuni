@@ -6,7 +6,7 @@
 
 一个不依赖 IBus、Fcitx、Rime 运行时的 Rust Wayland 输入法项目。
 
-当前阶段：**英文、中文全拼/自然码双拼、五笔新世纪引擎、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、三语言加权混合、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单均已接入**。词典导入统一走 `miuni-dict`，中文默认 Rime、日文默认 Mozc；码表因许可证原因不内置。
+当前阶段：**英文、中文全拼/自然码双拼、五笔 98 引擎、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、三语言加权混合、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单均已接入**。中文内置 MIT 基础词库与万象拼音词库，五笔默认使用内置水杉输入法 98 五笔词库，日文内置全量 Mozc 词典，都随应用一起分发。
 
 ## 已确定方向
 
@@ -17,7 +17,8 @@
 - 中文：自然码双拼、五笔 86。
 - 日文：romaji，不支持假名键盘布局。
 - 混合方式：同一段 preedit 内联合分词。
-- 词典：宽松许可优先，同时提供通用导入器。
+- 词典：宽松许可优先，逐项记录上游、提交与许可证；中文默认万象拼音（CC BY 4.0），
+  五笔默认水杉输入法 98 五笔词库（GPL-3.0 及上游通知），日文默认 Mozc，同时提供通用导入器。
 
 完整架构见 [`docs/design.md`](docs/design.md)。
 
@@ -81,7 +82,7 @@ cargo run -p miuni-daemon -- --demo
 > 下发的 XKB keymap；启动后日志会打印 `keymap ready: layouts [English (US)]`，
 > 可用来确认当前布局。
 
-候选窗口使用 niri 原生 input-method popup，不依赖 GTK/Qt。候选按语言选择字体：中文使用**内置 MiSans Medium**（`candidates.font`），日文使用**内置 Noto Sans CJK JP**（`candidates.japanese_font`），这样同一个 Unicode 字在中日字形标准不同时不会混淆。两个字体文件随守护进程编译进二进制，启动时不再查找系统字体；仍可用 `--font PATH` / `--ja-font PATH` 或配置项覆盖。若内置字体解析失败，才退回 ASCII 位图字体。
+候选窗口使用 niri 原生 input-method popup，不依赖 GTK/Qt。候选按语言选择字体：中文使用**内置 MiSans Medium**（`candidates.font`），日文使用**内置 Noto Sans CJK JP**（`candidates.japanese_font`），这样同一个 Unicode 字在中日字形标准不同时不会混淆。MiSans 或 Noto 缺少的汉字会逐字回退到**内置落尘无衬（Lorchin Sans）P0/P2**，不再显示为空白。这些字体文件随守护进程编译进二进制，启动时不再查找系统字体；仍可用 `--font PATH` / `--ja-font PATH` 或配置项覆盖。若内置字体解析失败，才退回 ASCII 位图字体。
 
 ## 1+1+1 模式
 
@@ -126,37 +127,36 @@ cargo run -p miuni-daemon -- --zh-scheme pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --double-pinyin
 cargo run -p miuni-daemon -- --zh-scheme pinyin --shuangpin ziranma
 
-# 新世纪五笔（需要自备码表，见下）
-cargo run -p miuni-daemon -- --zh-scheme wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+# 五笔 98（默认使用内置水杉 98 五笔词库）
+cargo run -p miuni-daemon -- --zh-scheme wubi
 
 # 拼音和五笔同时参与同一段组字
-cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi \
-  --wubi-table data/local/wubi-new-century.tsv
+cargo run -p miuni-daemon -- --zh-scheme pinyin+wubi
+
+# 使用自定义五笔码表替换内置词库
+cargo run -p miuni-daemon -- --zh-scheme wubi \
+  --wubi-table data/local/my-wubi.tsv
 
 # 候选输出繁体中文
 cargo run -p miuni-daemon -- --traditional
 ```
 
-- 全拼词库内置 72,994 行，覆盖 Unicode 18.0 全部 CJK 统一表意文字区段，含
-  单字读音和 20,000 条高频词。
+- 全拼词库内置 MIT 基础词库 72,994 行（单字读音 + 20,000 条高频词），并合并
+  万象拼音核心词库 173 万行；覆盖 Unicode 18.0 全部 CJK 统一表意文字区段。
 - `--traditional`（配置 `zh.traditional = true`）把中文候选转换成繁体中文。
   内置词库中的词语按整词转换（`头发` → `頭髮`、`干净` → `乾淨`），词库外的
   单字和词语回退到逐字表；转换表来自 OpenCC，随项目内置，运行时不依赖 OpenCC。
-- 推荐的中文词典源是 **Rime**：用 `miuni-dict import -l zh` 导入后设置
-  `zh.pinyin.dictionary`，会合并到内置词库之上。
+- 中文默认使用内置 **万象拼音** 核心词库（CC BY 4.0，署名 amzxyz，来源与转换
+  方式见 [`data/README.md`](data/README.md)）。需要更新或追加时，用
+  `miuni-dict import -l zh` 导入后设置 `zh.pinyin.dictionary`，会合并到内置
+  词库之上。
 - 双拼当前只实现自然码；`DoublePinyinScheme` 是独立接口，新增小鹤/微软/搜狗
   只需加一个 scheme 实现和注册项，词库仍按完整拼音存储，互不影响。
-- 五笔当前只实现新世纪版；`WubiVersion` 同样是独立接口，86/98 版只需加版本
-  实现和码表。
-- **不内置五笔码表**：新世纪码表版权属于王码公司且禁止商用，与本项目许可证
-  冲突。可用 `tools/import_wubi06.py` 自行导入：
-
-  ```sh
-  tools/import_wubi06.py --output data/local/wubi-new-century.tsv
-  ```
-
-  详见 [`data/README.md`](data/README.md)。
+- 五笔当前实现 98 版；默认使用内置的 **水杉输入法 98 五笔词库**
+  （GPL-3.0 及上游通知，详见 [`data/README.md`](data/README.md)）。
+  `WubiVersion` 同样是独立接口，其他版本只需加版本实现和码表。
+- `zh.wubi.table` 非空时替换内置五笔词库；自定义码表格式为
+  `code<TAB>surface<TAB>weight`。
 
 ## 日文
 
@@ -180,20 +180,21 @@ cargo run -p miuni-daemon -- --slots ja,ja,ja --kyujitai
 - 按住 Shift 或开启 Caps Lock 输出全角片假名：`KANI` → `カニ`。XKB 在两种
   情况下都上报大写键符，因此不需要额外的协议状态。
 - `--no-katakana-shift` 可关闭片假名模式。
-- 默认日语词典源是 **Mozc**：用 `miuni-dict import -l ja` 导入后设置
-  `ja.dictionary`，即可做假名 → 汉字转换。
-- 没有日文词典时只输出假名；当前不做假名 → 汉字的整句转换。
+- 日文默认使用内置 **Mozc** OSS 全量词典（BSD-3-Clause + IPAdic 等通知），
+  因此开箱即做假名 → 汉字转换；`ja.dictionary` 非空时用你自己的导入结果替换。
+- 当前仍是逐段/逐词转换，不做假名 → 汉字的整句转换。
 
 ## 词典导入
 
-统一用 `miuni-dict`，默认值按语言选择：
+中文和日文词库已经内置，正常安装后不需要再导入。`miuni-dict` 用于更新、
+替换或导入自己的数据，默认格式按语言选择：
 
 ```sh
-# 中文默认 Rime
+# 中文：Rime 风格 YAML（可选，合并到内置词库之上）
 cargo run -p miuni-dict-cli -- import -l zh \
-  -i luna_pinyin.dict.yaml -o data/local/zh-rime.tsv
+  -i zi.dict.yaml -o data/local/zh-wanxiang.tsv
 
-# 日文默认 Mozc
+# 日文：Mozc（可选，替换内置 Mozc 词库）
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary00.txt -o data/local/ja-mozc.tsv
 
@@ -206,22 +207,28 @@ cargo run -p miuni-dict-cli -- import -l ja \
 - `-l ja` 默认 `mozc` 格式 + 汉字/假名过滤。
 - 也支持 `--format generic-tsv`、`--filter none`。
 - 导入结果就是 Miuni 的 TSV：`code<TAB>surface<TAB>weight`。
-- 不下载任何数据，版权和许可证由使用者负责；Mozc 是 BSD，Rime 各词库许可不同。
+- 导入器本身不下载数据；内置词库的上游、提交和许可证记录在
+  [`data/README.md`](data/README.md)。
 
-在配置文件中启用：
+在配置文件中覆盖内置词库：
 
 ```toml
 [zh.pinyin]
-# 合并到内置拼音词库之上
-dictionary = "data/local/zh-rime.tsv"
+# 合并到内置 MIT + 万象拼音词库之上
+dictionary = "data/local/zh-wanxiang.tsv"
+
+[zh.wubi]
+version = "98"
+# 留空 = 内置水杉 98 五笔词库；非空时替换
+table = "data/local/my-wubi.tsv"
 
 [ja]
-# 假名读音 -> 汉字/假名
+# 非空时替换内置 Mozc 词库；留空 = 内置全量 Mozc
 dictionary = "data/local/ja-mozc.tsv"
 ```
 
-日文词典启用后，小写 romaji 会先转假名再查词典：`kani` → `蟹`（候选里仍保留 `かに`）；
-按住 Shift/Caps Lock 仍强制输出片假名，不查汉字。
+内置 Mozc 词库启用后，小写 romaji 会先转假名再查词典：`kani` → `蟹`（候选里仍保留
+`かに`）；按住 Shift/Caps Lock 仍强制输出片假名，不查汉字。
 
 ## 个人词库
 
@@ -233,8 +240,8 @@ cargo run -p miuni-dict-cli -- user create 工作
 
 # 导入已有 TSV（多个 --input 可合并）
 cargo run -p miuni-dict-cli -- user import 工作 -i my-words.tsv -l zh
-# 也可以导入 Rime / Mozc
-cargo run -p miuni-dict-cli -- user import 工作 -i luna_pinyin.dict.yaml -l zh -f rime
+# 也可以导入 Rime 风格 YAML / Mozc
+cargo run -p miuni-dict-cli -- user import 工作 -i zi.dict.yaml -l zh -f rime
 
 # 单条添加
 cargo run -p miuni-dict-cli -- user add 工作 nihao 你好
@@ -267,6 +274,9 @@ default = "personal"  # 右键操作写入这个词库
 
 - **右键候选词**打开菜单：`删除「词」`、`置顶「词」`。
 - 左键候选词直接提交。
+- **在候选窗上滚动鼠标滚轮**：上下滚轮逐项移动高亮，左右滚轮不会改变候选。
+  指针在候选窗上时滚轮不会传给下面的应用；Wayland 不支持客户端全局抓取指针，
+  指针离开候选窗后滚轮仍属于应用。
 - 若环境没有把指针事件送给输入法候选窗，可用 `Menu` 键或 `Shift+F10` 打开同一个菜单。
 - **系统词库中已有的词不会被删除、也不会被置顶**，会提示“属于系统词库”。
 - 删除只影响个人词库；置顶会把当前原始编码和候选词写入 `user_dict.default`，并给最高权重。
@@ -452,7 +462,7 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-dictionary = "data/local/zh-rime.tsv"
+dictionary = "data/local/zh-wanxiang.tsv"
 
 [ja]
 katakana_on_shift = true
@@ -472,9 +482,17 @@ font = ""
 japanese_font = ""
 
 [popup]
-background = "0xff20242c"
-selected = "0xff3b82f6"
+theme = "auto"
+corner_radius = 16
+background = "0x00000000"
+selected = "0x00000000"
 ```
+
+候选窗按 Material 3 绘制：浅色/深色配色、圆角面板与选中 pill。浅色模式的重点色为
+`#66CCFF`，其余颜色使用与之匹配的冷色表面。候选窗按显示器缩放比渲染（1.25/1.5/2x
+等分数缩放下也会用更高分辨率的缓冲，再通过 `set_buffer_scale` 呈现），字体不会发虚。
+`theme = "auto"` 跟随桌面（GTK 设置、GNOME color-scheme 或 freedesktop portal；也可用
+`MIUNI_POPUP_THEME=light|dark` 覆盖）；颜色留 `0x00000000` 时使用主题颜色。
 
 未知键、未知 section、类型错误和未知枚举值会让启动失败；路径字段支持 `~/`。
 
@@ -494,7 +512,7 @@ crates/miuni-cjk       CJK 统一表意文字区段（Unicode 18.0）
 crates/miuni-dict      TSV 码表/词库、前缀查询、CJK 过滤
 crates/miuni-english   英文补全模块
 crates/miuni-pinyin    中文全拼与双拼（自然码）
-crates/miuni-wubi      中文五笔引擎（新世纪版）
+crates/miuni-wubi      中文五笔引擎（98 版）
 crates/miuni-romaji    日文罗马字 → 假名/片假名
 crates/miuni-variant   汉字变体：简体 ↔ 繁体、日文旧字体
 crates/miuni-engine    组字协调器
@@ -504,7 +522,7 @@ crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK
 crates/miuni-protocol  直接 Wayland 协议绑定
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
-apps/miuni-dict        词典导入 CLI（Rime / Mozc / 通用 TSV）
+apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）
 apps/miuni-keytest     低层 virtual-keyboard 测试工具
 apps/miuni-langid-eval 语言先验准确率与延迟评估
 data/                  可再分发的词典数据与许可证

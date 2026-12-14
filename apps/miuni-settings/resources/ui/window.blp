@@ -54,6 +54,13 @@ template $MiuniWindow : Adw.ApplicationWindow {
             visible: false;
           }
 
+          Button save_button {
+            label: _("保存");
+            tooltip-text: _("保存（Ctrl+S）");
+            styles ["suggested-action"]
+            accessible-role: button;
+          }
+
           MenuButton menu_button {
             icon-name: "open-menu-symbolic";
             tooltip-text: _("主菜单");

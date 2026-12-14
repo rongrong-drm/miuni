@@ -6,7 +6,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
-use gtk::{ListBox, glib};
+use gtk::{ListBox, gio, glib};
 
 use crate::ui::controller::{AppContext, SettingsController};
 use crate::ui::page::{PageHandle, SettingsPage};
@@ -40,6 +40,8 @@ mod imp {
         #[template_child]
         pub dirty_label: TemplateChild<gtk::Label>,
         #[template_child]
+        pub save_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub split_view: TemplateChild<adw::OverlaySplitView>,
@@ -55,6 +57,7 @@ mod imp {
         pub pages: RefCell<Vec<PageHandle>>,
         pub page_rows: RefCell<Vec<gtk::ListBoxRow>>,
         pub closing: Cell<bool>,
+        pub pending_close: Cell<bool>,
         pub selecting: Cell<bool>,
     }
 
@@ -121,6 +124,13 @@ impl MiuniWindow {
             self,
             move |_| window.go_back()
         ));
+        imp.save_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                window.save();
+            }
+        ));
         imp.menu_button
             .update_property(&[gtk::accessible::Property::Label(&gettext("主菜单"))]);
         imp.search_entry
@@ -186,6 +196,19 @@ impl MiuniWindow {
             #[weak(rename_to = window)]
             self,
             move |_, message, undo| window.show_toast(message, undo)
+        ));
+        context.controller.connect_saved(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |controller, success| {
+                window.sync_dirty(controller.dirty());
+                if !window.imp().pending_close.replace(false) {
+                    return;
+                }
+                if success {
+                    window.close_now();
+                }
+            }
         ));
 
         self.connect_destroy(glib::clone!(
@@ -371,6 +394,14 @@ impl MiuniWindow {
         if dirty {
             imp.dirty_label.add_css_class("accent");
         }
+        imp.save_button.set_sensitive(dirty);
+        if let Some(action) = self
+            .application()
+            .and_then(|application| application.lookup_action("save"))
+            .and_then(|action| action.downcast::<gio::SimpleAction>().ok())
+        {
+            action.set_enabled(dirty);
+        }
     }
 
     fn filter_pages(&self, query: &str) {
@@ -389,11 +420,19 @@ impl MiuniWindow {
         }
     }
 
-    pub fn save(&self) {
+    /// Validate and start writing the configuration. Returns whether a write
+    /// was started; validation errors are shown in a dialog instead.
+    pub fn save(&self) -> bool {
         let controller = self.controller();
         let issues = controller.validate();
         if issues.is_empty() {
-            controller.save_async();
+            let started = controller.save_async();
+            if started {
+                // Turn grey while the worker writes; `saved` restores it on
+                // failure.
+                self.imp().save_button.set_sensitive(false);
+            }
+            started
         } else {
             let body = issues
                 .iter()
@@ -409,6 +448,7 @@ impl MiuniWindow {
             dialog.set_default_response(Some("close"));
             dialog.set_close_response("close");
             dialog.present(Some(self));
+            false
         }
     }
 
@@ -569,31 +609,52 @@ impl MiuniWindow {
             controller.cancel_all();
             return glib::Propagation::Proceed;
         }
+        if controller.saving() {
+            // A save is already in flight (the user just pressed Save): let it
+            // finish and close without asking again.
+            self.imp().pending_close.set(true);
+            return glib::Propagation::Stop;
+        }
         let dialog = adw::AlertDialog::builder()
-            .heading(gettext("放弃未保存的修改？"))
-            .body(gettext("关闭窗口会丢弃本次修改。"))
+            .heading(gettext("是否保存修改？"))
+            .body(gettext("关闭前保存本次修改，或不保存直接退出。"))
             .build();
         dialog.add_response("cancel", &gettext("取消"));
-        dialog.add_response("discard", &gettext("放弃并关闭"));
+        dialog.add_response("discard", &gettext("不保存"));
+        dialog.add_response("save", &gettext("保存并退出"));
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
-        dialog.set_default_response(Some("cancel"));
+        dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
         dialog.connect_response(
             None,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
-                move |_, response| {
-                    if response == "discard" {
-                        window.imp().closing.set(true);
-                        window.controller().cancel_all();
-                        window.destroy();
-                    }
+                move |_, response| match response {
+                    "save" => window.save_then_close(),
+                    "discard" => window.close_now(),
+                    _ => {}
                 }
             ),
         );
         dialog.present(Some(self));
         glib::Propagation::Stop
+    }
+
+    fn save_then_close(&self) {
+        self.imp().pending_close.set(true);
+        if !self.save() {
+            self.imp().pending_close.set(false);
+        }
+    }
+
+    fn close_now(&self) {
+        if self.imp().closing.replace(true) {
+            return;
+        }
+        self.controller().cancel_all();
+        self.destroy();
     }
 }
 

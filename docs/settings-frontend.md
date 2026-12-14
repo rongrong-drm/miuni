@@ -93,6 +93,8 @@ apps/miuni-settings/
       -> async_channel + std::thread 原子写 -> idle 回主线程 -> saved 信号/Toast
 撤销：Ctrl+Z -> SettingsController::undo -> bulk-changed -> 各页 refresh
 重载：app.reload -> 重新读文件 -> bulk-changed（脏状态丢弃前先确认）
+关闭：无修改直接退出；有未保存修改时弹出“保存并退出 / 不保存 / 取消”，
+      保存进行中关闭则等写入完成后自动退出
 ```
 
 - 所有页面读取同一份 `SettingsModel`，不缓存配置副本。
@@ -107,13 +109,13 @@ apps/miuni-settings/
 
 | 文件 | 页面 | 主要控件 |
 | --- | --- | --- |
-| `window.blp` | 主窗口 | `AdwApplicationWindow`、`AdwToolbarView`、`AdwHeaderBar`、`AdwOverlaySplitView`、`AdwNavigationView`、`AdwToastOverlay`、`AdwBreakpoint` |
+| `window.blp` | 主窗口 | `AdwApplicationWindow`、`AdwToolbarView`、`AdwHeaderBar`（保存按钮：无修改时禁用）、`AdwOverlaySplitView`、`AdwNavigationView`、`AdwToastOverlay`、`AdwBreakpoint` |
 | `overview.blp` | 概览 | `AdwPreferencesPage`、`AdwBanner`、`AdwActionRow`、`AdwSpinner` |
 | `languages.blp` | 语言 | `AdwComboRow`、`AdwExpanderRow`、`AdwEntryRow`、`AdwActionRow` |
 | `chinese.blp` | 中文 | `AdwSwitchRow`、`AdwComboRow`、`AdwActionRow`（文件选择） |
 | `japanese.blp` | 日文 | `AdwComboRow`、`AdwSwitchRow`、`AdwActionRow` |
 | `modes.blp` | 输入模式 | `AdwSwitchRow`、`AdwEntryRow` |
-| `candidates.blp` | 候选与配色 | `AdwSpinRow`、`AdwActionRow`、`GtkColorDialogButton` |
+| `candidates.blp` | 候选与配色 | `AdwComboRow`、`AdwSpinRow`、`AdwActionRow`、`GtkColorDialogButton` |
 | `dictionaries.blp` | 个人词库 | `AdwActionRow`、`GtkListView`、`AdwSwitchRow` |
 | `dict-detail.blp` | 词库详情 | `GtkListView` + `GtkSearchEntry` + `AdwNavigationPage` |
 | `empty-page.blp` | 空状态 | `AdwStatusPage`（无词库时） |

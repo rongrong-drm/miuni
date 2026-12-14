@@ -119,14 +119,18 @@ pub struct CompositionConfig {
 pub struct CandidatesConfig {
     /// Candidates shown per page.
     pub page_size: usize,
-    /// Chinese/fallback CJK font path. Empty means the bundled MiSans Medium.
+    /// Chinese/fallback CJK font path. Empty means the bundled MiSans Medium,
+    /// with missing glyphs falling back to bundled Lorchin Sans P0/P2.
     pub font: String,
-    /// Japanese font path. Empty means the bundled Noto Sans CJK JP face.
+    /// Japanese font path. Empty means the bundled Noto Sans CJK JP face, with
+    /// missing glyphs falling back to bundled Lorchin Sans P0/P2.
     pub japanese_font: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PopupConfig {
+    /// `auto` follows the desktop colour scheme, `light`/`dark` force it.
+    pub theme: String,
     /// Advance width of one bitmap glyph column, in pixels.
     pub char_width: i32,
     /// Row height, in pixels.
@@ -135,13 +139,15 @@ pub struct PopupConfig {
     pub max_width: i32,
     /// Inner padding, in pixels.
     pub padding: i32,
-    /// Panel colour, 0xAARRGGBB.
+    /// Corner radius of the Material 3 panel, in pixels.
+    pub corner_radius: i32,
+    /// Panel colour override, 0xAARRGGBB; 0 follows the theme.
     pub background: u32,
-    /// Border colour, 0xAARRGGBB.
+    /// Border colour override, 0xAARRGGBB; 0 follows the theme.
     pub border: u32,
-    /// Selected-row colour, 0xAARRGGBB.
+    /// Selected-row colour override, 0xAARRGGBB; 0 follows the theme.
     pub selected: u32,
-    /// Text colour, 0xAARRGGBB.
+    /// Text colour override, 0xAARRGGBB; 0 follows the theme.
     pub text: u32,
 }
 
@@ -170,15 +176,16 @@ pub struct PinyinConfig {
     pub double_pinyin: bool,
     /// Double-pinyin layout id; currently only `ziranma`.
     pub double_pinyin_scheme: String,
-    /// Optional extra TSV dictionary merged over the bundled one.
+    /// Optional extra TSV dictionary merged over the bundled MIT + Wanxiang one.
     pub dictionary: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WubiConfig {
-    /// Wubi generation id; currently only `new-century`.
+    /// Wubi generation id; currently only `98`.
     pub version: String,
-    /// Path to a TSV code table. No table is bundled for licence reasons.
+    /// Path to a TSV code table. Empty uses the bundled Shuishan Wubi 98
+    /// dictionary; non-empty replaces it.
     pub table: String,
 }
 
@@ -191,7 +198,8 @@ pub struct JaConfig {
     pub katakana_on_shift: bool,
     /// Convert kanji candidate surfaces to kyūjitai (旧字体).
     pub kyujitai: bool,
-    /// Optional Mozc-imported TSV: kana reading -> surface.
+    /// Optional Mozc-imported TSV: kana reading -> surface. Empty uses the
+    /// bundled full Mozc dictionary.
     pub dictionary: String,
 }
 
@@ -231,14 +239,16 @@ impl Default for CandidatesConfig {
 impl Default for PopupConfig {
     fn default() -> Self {
         Self {
+            theme: "auto".to_owned(),
             char_width: 12,
             line_height: 22,
             max_width: 640,
             padding: 8,
-            background: 0xff20_242c,
-            border: 0xff3a_404b,
-            selected: 0xff3b_82f6,
-            text: 0xfff3_f4f6,
+            corner_radius: 16,
+            background: 0,
+            border: 0,
+            selected: 0,
+            text: 0,
         }
     }
 }
@@ -316,7 +326,7 @@ impl Default for PinyinConfig {
 impl Default for WubiConfig {
     fn default() -> Self {
         Self {
-            version: "new-century".to_owned(),
+            version: "98".to_owned(),
             table: String::new(),
         }
     }
@@ -484,6 +494,18 @@ impl Config {
                 message: "must be between 0 and 32".to_owned(),
             });
         }
+        if !(0..=32).contains(&self.popup.corner_radius) {
+            issues.push(Issue {
+                path: "popup.corner_radius",
+                message: "must be between 0 and 32".to_owned(),
+            });
+        }
+        if !POPUP_THEMES.contains(&self.popup.theme.as_str()) {
+            issues.push(Issue {
+                path: "popup.theme",
+                message: "expected auto, light or dark".to_owned(),
+            });
+        }
 
         if !ASSEMBLY_MODES.contains(&self.assembly.mode.as_str()) {
             issues.push(Issue {
@@ -549,7 +571,7 @@ impl Config {
             issues.push(Issue {
                 path: "zh.wubi.version",
                 message: format!(
-                    "unknown wubi version {:?}; expected new-century",
+                    "unknown wubi version {:?}; expected 98",
                     self.zh.wubi.version
                 ),
             });
@@ -618,11 +640,13 @@ impl Config {
         );
         let _ = writeln!(
             out,
-            "  \"popup\": {{\n    \"char_width\": {},\n    \"line_height\": {},\n    \"max_width\": {},\n    \"padding\": {},\n    \"background\": \"0x{:08x}\",\n    \"border\": \"0x{:08x}\",\n    \"selected\": \"0x{:08x}\",\n    \"text\": \"0x{:08x}\"\n  }},",
+            "  \"popup\": {{\n    \"theme\": \"{}\",\n    \"char_width\": {},\n    \"line_height\": {},\n    \"max_width\": {},\n    \"padding\": {},\n    \"corner_radius\": {},\n    \"background\": \"0x{:08x}\",\n    \"border\": \"0x{:08x}\",\n    \"selected\": \"0x{:08x}\",\n    \"text\": \"0x{:08x}\"\n  }},",
+            json_escape(&self.popup.theme),
             self.popup.char_width,
             self.popup.line_height,
             self.popup.max_width,
             self.popup.padding,
+            self.popup.corner_radius,
             self.popup.background,
             self.popup.border,
             self.popup.selected,
@@ -742,10 +766,16 @@ impl Config {
         );
 
         let _ = writeln!(out, "[popup]");
+        let _ = writeln!(out, "theme = \"{}\"", toml_escape(&self.popup.theme));
         let _ = writeln!(out, "char_width = {}", self.popup.char_width);
         let _ = writeln!(out, "line_height = {}", self.popup.line_height);
         let _ = writeln!(out, "max_width = {}", self.popup.max_width);
         let _ = writeln!(out, "padding = {}", self.popup.padding);
+        let _ = writeln!(out, "corner_radius = {}", self.popup.corner_radius);
+        let _ = writeln!(
+            out,
+            "# Colour overrides; 0x00000000 follows the Material 3 theme."
+        );
         for (key, value) in [
             ("background", self.popup.background),
             ("border", self.popup.border),
@@ -1079,10 +1109,14 @@ impl Config {
             "candidates.japanese_font" => {
                 set_string(&mut self.candidates.japanese_font, value, path, issues)
             }
+            "popup.theme" => {
+                set_enum_string(&mut self.popup.theme, value, POPUP_THEMES, path, issues)
+            }
             "popup.char_width" => set_i32(&mut self.popup.char_width, value, path, issues),
             "popup.line_height" => set_i32(&mut self.popup.line_height, value, path, issues),
             "popup.max_width" => set_i32(&mut self.popup.max_width, value, path, issues),
             "popup.padding" => set_i32(&mut self.popup.padding, value, path, issues),
+            "popup.corner_radius" => set_i32(&mut self.popup.corner_radius, value, path, issues),
             "popup.background" => set_color(&mut self.popup.background, value, path, issues),
             "popup.border" => set_color(&mut self.popup.border, value, path, issues),
             "popup.selected" => set_color(&mut self.popup.selected, value, path, issues),
@@ -1320,9 +1354,10 @@ fn to_color(value: &toml::Value) -> Result<u32, String> {
 
 pub const KNOWN_LANGUAGES: &[&str] = &["zh", "ja", "en", "ko"];
 pub const ASSEMBLY_MODES: &[&str] = &["slots", "mixed"];
+pub const POPUP_THEMES: &[&str] = &["auto", "light", "dark"];
 pub const ZH_SCHEMES: &[&str] = &["pinyin", "wubi"];
 pub const DOUBLE_PINYIN_SCHEMES: &[&str] = &["ziranma"];
-pub const WUBI_VERSIONS: &[&str] = &["new-century"];
+pub const WUBI_VERSIONS: &[&str] = &["98"];
 pub const ROMAJI_STANDARDS: &[&str] = &["hepburn", "kunrei", "nihon"];
 
 /// Map a config language name to the fixed ids used by the engine.
@@ -1469,7 +1504,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "zh",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "额外的拼音 TSV 词库路径，同名条目覆盖内置词库",
+        description: "额外的拼音 TSV 词库路径；留空使用内置 MIT + 万象拼音词库，同名条目覆盖内置词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1479,8 +1514,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         kind: OptionKind::Enum {
             values: WUBI_VERSIONS,
         },
-        default: DefaultValue::Text("new-century"),
-        description: "五笔版本；当前只实现新世纪版",
+        default: DefaultValue::Text("98"),
+        description: "五笔版本；当前实现 98 版",
         status: Status::Active,
         restart_required: true,
     },
@@ -1489,7 +1524,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "zh",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "新世纪五笔 TSV 码表路径；因版权原因不内置",
+        description: "五笔 98 TSV 码表路径；留空使用内置水杉输入法 98 五笔词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1527,7 +1562,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "ja",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "Mozc 导入的 TSV 日语词典路径（假名读音 → 汉字/假名）",
+        description: "Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用内置全量 Mozc 词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1724,7 +1759,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "candidates",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium",
+        description: "中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium，缺字回退到内置落尘无衬",
         status: Status::Active,
         restart_required: true,
     },
@@ -1733,9 +1768,20 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "candidates",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "日文字体路径；留空使用内置 Noto Sans CJK JP",
+        description: "日文字体路径；留空使用内置 Noto Sans CJK JP，缺字回退到内置落尘无衬",
         status: Status::Active,
         restart_required: true,
+    },
+    OptionSpec {
+        path: "popup.theme",
+        section: "popup",
+        kind: OptionKind::Enum {
+            values: POPUP_THEMES,
+        },
+        default: DefaultValue::Text("auto"),
+        description: "深色/浅色主题：auto 跟随桌面，或强制 light / dark",
+        status: Status::Active,
+        restart_required: false,
     },
     OptionSpec {
         path: "popup.char_width",
@@ -1777,11 +1823,20 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         restart_required: false,
     },
     OptionSpec {
+        path: "popup.corner_radius",
+        section: "popup",
+        kind: OptionKind::Integer { min: 0, max: 32 },
+        default: DefaultValue::Integer(16),
+        description: "Material 3 候选面板圆角半径（像素）",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
         path: "popup.background",
         section: "popup",
         kind: OptionKind::Color,
-        default: DefaultValue::Text("0xff20242c"),
-        description: "候选窗口背景色，0xAARRGGBB",
+        default: DefaultValue::Text("0x00000000"),
+        description: "候选窗口背景色覆盖，0xAARRGGBB；0 跟随主题",
         status: Status::Active,
         restart_required: false,
     },
@@ -1789,8 +1844,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         path: "popup.border",
         section: "popup",
         kind: OptionKind::Color,
-        default: DefaultValue::Text("0xff3a404b"),
-        description: "候选窗口边框色，0xAARRGGBB",
+        default: DefaultValue::Text("0x00000000"),
+        description: "候选窗口边框色覆盖，0xAARRGGBB；0 跟随主题",
         status: Status::Active,
         restart_required: false,
     },
@@ -1798,8 +1853,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         path: "popup.selected",
         section: "popup",
         kind: OptionKind::Color,
-        default: DefaultValue::Text("0xff3b82f6"),
-        description: "选中行背景色，0xAARRGGBB",
+        default: DefaultValue::Text("0x00000000"),
+        description: "选中行背景色覆盖，0xAARRGGBB；0 跟随主题",
         status: Status::Active,
         restart_required: false,
     },
@@ -1807,8 +1862,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         path: "popup.text",
         section: "popup",
         kind: OptionKind::Color,
-        default: DefaultValue::Text("0xfff3f4f6"),
-        description: "候选文本颜色，0xAARRGGBB",
+        default: DefaultValue::Text("0x00000000"),
+        description: "候选文本颜色覆盖，0xAARRGGBB；0 跟随主题",
         status: Status::Active,
         restart_required: false,
     },
@@ -1960,8 +2015,8 @@ symbols = true
 enabled = true
 
 [candidates]
-font = ""               # 留空 = 内置 MiSans Medium
-japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP
+font = ""               # 留空 = 内置 MiSans Medium（缺字回退落尘无衬）
+japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP（缺字回退落尘无衬）
 
 [zh]
 schemes = ["pinyin"]
@@ -1970,16 +2025,19 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-dictionary = "~/miuni/zh-rime.tsv"
+# 留空 = 内置 MIT + 万象拼音词库；非空时合并覆盖
+dictionary = ""
 
 [zh.wubi]
-version = "new-century"
-table = "~/miuni/wubi-new-century.tsv"
+version = "98"
+# 留空 = 内置水杉输入法 98 五笔词库；非空时替换
+table = "~/miuni/wubi-98.tsv"
 
 [ja]
 katakana_on_shift = true
 kyujitai = true
-dictionary = "~/miuni/ja-mozc.tsv"
+# 留空 = 内置全量 Mozc 词库；非空时替换
+dictionary = ""
 
 [ja.romaji]
 standard = "hepburn"
@@ -2311,7 +2369,7 @@ double_pinyin_scheme = "ziranma"
 dictionary = "~/zh.tsv"
 
 [zh.wubi]
-version = "new-century"
+version = "98"
 table = "~/wubi.tsv"
 
 [ja]
@@ -2347,7 +2405,7 @@ demo = false
         assert_eq!(config.zh.schemes, ["pinyin", "wubi"]);
         assert!(config.zh.pinyin.double_pinyin);
         assert!(config.zh.traditional);
-        assert_eq!(config.zh.wubi.version, "new-century");
+        assert_eq!(config.zh.wubi.version, "98");
         assert!(!config.ja.katakana_on_shift);
         assert!(config.ja.kyujitai);
         assert_eq!(config.ja.romaji_standard, "kunrei");
@@ -2558,7 +2616,7 @@ border = "#3a404bff"
         config.zh.schemes = vec!["pinyin".to_owned(), "wubi".to_owned()];
         config.zh.traditional = true;
         config.zh.pinyin.double_pinyin = true;
-        config.zh.pinyin.dictionary = "~/zh-rime.tsv".to_owned();
+        config.zh.pinyin.dictionary = "~/zh-wanxiang.tsv".to_owned();
         config.ja.romaji_standard = "kunrei".to_owned();
         config.ja.kyujitai = true;
         config.user_dict.default = "工作".to_owned();

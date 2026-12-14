@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: miuni-settings 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/miuni/miuni/issues\n"
-"POT-Creation-Date: 2026-12-14 13:20+0800\n"
+"POT-Creation-Date: 2026-12-14 23:51+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -21,8 +21,8 @@ msgstr ""
 msgid "无法连接到 Wayland 显示服务器；本程序不支持 X11。"
 msgstr ""
 
-#: ../src/app/application.rs:115 ../src/app/application.rs:263
-#: ../src/ui/window.rs:330 ../src/ui/window.rs:350 ../src/ui/window.rs:362
+#: ../src/app/application.rs:115 ../src/app/application.rs:273
+#: ../src/ui/window.rs:353 ../src/ui/window.rs:373 ../src/ui/window.rs:385
 #: ../resources/ui-prebuilt/window.ui:10
 msgid "Miuni 设置"
 msgstr ""
@@ -37,65 +37,65 @@ msgid ""
 "动，不要使用 X11 或 XWayland。"
 msgstr ""
 
-#: ../src/app/application.rs:125 ../resources/ui-prebuilt/window.ui:196
+#: ../src/app/application.rs:125 ../resources/ui-prebuilt/window.ui:206
 msgid "退出"
 msgstr ""
 
-#: ../src/app/application.rs:265
+#: ../src/app/application.rs:275
 msgid "Miuni 贡献者"
 msgstr ""
 
-#: ../src/app/application.rs:273
+#: ../src/app/application.rs:283
 msgid ""
-"候选字体：MiSans（Xiaomi）与 Noto Sans CJK JP（Google）。字体文件随守护进程内"
-"置。"
+"候选字体：MiSans（Xiaomi）、Noto Sans CJK JP（Google），缺字回退落尘无衬"
+"（Lorchin Sans，WTFPL）。字体文件随守护进程内置。"
 msgstr ""
 
-#: ../src/ui/controller.rs:160
+#: ../src/ui/controller.rs:163
 msgid "未知的配置项"
 msgstr ""
 
-#: ../src/ui/controller.rs:219
+#: ../src/ui/controller.rs:222
 msgid "已撤销恢复默认值"
 msgstr ""
 
-#: ../src/ui/controller.rs:224
+#: ../src/ui/controller.rs:227
 msgid "没有可撤销的操作"
 msgstr ""
 
-#: ../src/ui/controller.rs:234
+#: ../src/ui/controller.rs:237
 msgid "已撤销"
 msgstr ""
 
-#: ../src/ui/controller.rs:248
+#: ../src/ui/controller.rs:251
 msgid "已恢复默认值；保存后生效"
 msgstr ""
 
-#: ../src/ui/controller.rs:263
+#: ../src/ui/controller.rs:266
 msgid "已重新载入配置"
 msgstr ""
 
-#: ../src/ui/controller.rs:274
+#: ../src/ui/controller.rs:277
 msgid "已载入，但有"
 msgstr ""
 
-#: ../src/ui/controller.rs:275 ../src/ui/pages/overview.rs:399
+#: ../src/ui/controller.rs:278 ../src/ui/pages/overview.rs:399
 msgid "个问题"
 msgstr ""
 
-#: ../src/ui/controller.rs:288
+#: ../src/ui/controller.rs:292
 msgid "正在保存"
 msgstr ""
 
-#: ../src/ui/controller.rs:297 ../src/ui/window.rs:405
+#: ../src/ui/controller.rs:301 ../src/ui/window.rs:444
 msgid "配置有误，未保存"
 msgstr ""
 
-#: ../src/ui/controller.rs:328
+#: ../src/ui/controller.rs:334
 msgid "已保存；Miuni 会在下次按键时热重载"
 msgstr ""
 
-#: ../src/ui/controller.rs:330
+#: ../src/ui/controller.rs:338
 msgid "保存失败"
 msgstr ""
 
@@ -116,7 +116,7 @@ msgstr ""
 msgid "优先级"
 msgstr ""
 
-#: ../src/ui/labels.rs:69
+#: ../src/ui/labels.rs:71
 msgid "（预留：尚未被守护进程读取）"
 msgstr ""
 
@@ -136,157 +136,189 @@ msgstr ""
 msgid "未设置"
 msgstr ""
 
-#: ../src/ui/window.rs:125 ../resources/ui-prebuilt/window.ui:74
+#: ../src/ui/window.rs:135 ../resources/ui-prebuilt/window.ui:84
 msgid "主菜单"
 msgstr ""
 
-#: ../src/ui/window.rs:127 ../resources/ui-prebuilt/window.ui:100
+#: ../src/ui/window.rs:137 ../resources/ui-prebuilt/window.ui:110
 msgid "搜索设置页面"
 msgstr ""
 
-#: ../src/ui/window.rs:129
+#: ../src/ui/window.rs:139
 msgid "返回"
 msgstr ""
 
-#: ../src/ui/window.rs:131
+#: ../src/ui/window.rs:141
 msgid "显示侧栏"
 msgstr ""
 
-#: ../src/ui/window.rs:226
+#: ../src/ui/window.rs:249
 msgid "概览"
 msgstr ""
 
-#: ../src/ui/window.rs:227
+#: ../src/ui/window.rs:250
 msgid "会话、输入法协议与配置健康"
 msgstr ""
 
-#: ../src/ui/window.rs:233
+#: ../src/ui/window.rs:256
 msgid "语言"
 msgstr ""
 
-#: ../src/ui/window.rs:234
+#: ../src/ui/window.rs:257
 msgid "槽位、拼装与切换按键"
 msgstr ""
 
-#: ../src/ui/window.rs:240
+#: ../src/ui/window.rs:263
 msgid "中文"
 msgstr ""
 
-#: ../src/ui/window.rs:241
+#: ../src/ui/window.rs:264
 msgid "拼音、五笔与词库"
 msgstr ""
 
-#: ../src/ui/window.rs:247
+#: ../src/ui/window.rs:270
 msgid "日文"
 msgstr ""
 
-#: ../src/ui/window.rs:248
+#: ../src/ui/window.rs:271
 msgid "罗马字、旧字体与词典"
 msgstr ""
 
-#: ../src/ui/window.rs:254
+#: ../src/ui/window.rs:277
 msgid "输入模式"
 msgstr ""
 
-#: ../src/ui/window.rs:255
+#: ../src/ui/window.rs:278
 msgid "U 与 V 临时模式"
 msgstr ""
 
-#: ../src/ui/window.rs:261
+#: ../src/ui/window.rs:284
 msgid "候选与配色"
 msgstr ""
 
-#: ../src/ui/window.rs:262
+#: ../src/ui/window.rs:285
 msgid "字体、尺寸和颜色"
 msgstr ""
 
-#: ../src/ui/window.rs:268 ../resources/ui-prebuilt/dictionaries.ui:12
+#: ../src/ui/window.rs:291 ../resources/ui-prebuilt/dictionaries.ui:12
 msgid "个人词库"
 msgstr ""
 
-#: ../src/ui/window.rs:269
+#: ../src/ui/window.rs:292
 msgid "浏览与检查词条"
 msgstr ""
 
-#: ../src/ui/window.rs:275
+#: ../src/ui/window.rs:298
 msgid "高级"
 msgstr ""
 
-#: ../src/ui/window.rs:276
+#: ../src/ui/window.rs:299
 msgid "解码权重与调试"
 msgstr ""
 
-#: ../src/ui/window.rs:370
+#: ../src/ui/window.rs:393
 msgid "未保存"
 msgstr ""
 
-#: ../src/ui/window.rs:408 ../src/ui/pages/overview.rs:337
+#: ../src/ui/window.rs:447 ../src/ui/pages/overview.rs:337
 msgid "关闭"
 msgstr ""
 
-#: ../src/ui/window.rs:423
+#: ../src/ui/window.rs:463
 msgid "丢弃未保存的修改？"
 msgstr ""
 
-#: ../src/ui/window.rs:424
+#: ../src/ui/window.rs:464
 msgid "将从磁盘重新读取配置。"
 msgstr ""
 
-#: ../src/ui/window.rs:426 ../src/ui/window.rs:454 ../src/ui/window.rs:576
+#: ../src/ui/window.rs:466 ../src/ui/window.rs:494 ../src/ui/window.rs:622
 #: ../src/ui/pages/languages.rs:228
 msgid "取消"
 msgstr ""
 
-#: ../src/ui/window.rs:427 ../resources/ui-prebuilt/window.ui:172
+#: ../src/ui/window.rs:467 ../resources/ui-prebuilt/window.ui:182
 msgid "重新载入"
 msgstr ""
 
-#: ../src/ui/window.rs:449
+#: ../src/ui/window.rs:489
 msgid "恢复全部默认值？"
 msgstr ""
 
-#: ../src/ui/window.rs:451
+#: ../src/ui/window.rs:491
 msgid "当前修改会被替换；可以用 Ctrl+Z 撤销。保存后才会写入磁盘。"
 msgstr ""
 
-#: ../src/ui/window.rs:455 ../resources/ui-prebuilt/window.ui:186
+#: ../src/ui/window.rs:495 ../resources/ui-prebuilt/window.ui:196
 msgid "恢复默认值"
 msgstr ""
 
-#: ../src/ui/window.rs:557 ../resources/ui-prebuilt/window.ui:176
+#: ../src/ui/window.rs:597 ../resources/ui-prebuilt/window.ui:186
 msgid "撤销"
 msgstr ""
 
-#: ../src/ui/window.rs:573
-msgid "放弃未保存的修改？"
+#: ../src/ui/window.rs:619
+msgid "是否保存修改？"
 msgstr ""
 
-#: ../src/ui/window.rs:574
-msgid "关闭窗口会丢弃本次修改。"
+#: ../src/ui/window.rs:620
+msgid "关闭前保存本次修改，或不保存直接退出。"
 msgstr ""
 
-#: ../src/ui/window.rs:577
-msgid "放弃并关闭"
+#: ../src/ui/window.rs:623
+msgid "不保存"
 msgstr ""
 
-#: ../src/ui/pages/candidates.rs:117
+#: ../src/ui/window.rs:624
+msgid "保存并退出"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:131
 msgid "恢复内置 MiSans Medium"
 msgstr ""
 
-#: ../src/ui/pages/candidates.rs:123
+#: ../src/ui/pages/candidates.rs:137
 msgid "恢复内置 Noto Sans CJK JP"
 msgstr ""
 
-#: ../src/ui/pages/candidates.rs:185
+#: ../src/ui/pages/candidates.rs:224
 msgid "内置 MiSans Medium"
 msgstr ""
 
-#: ../src/ui/pages/candidates.rs:193
+#: ../src/ui/pages/candidates.rs:232
 msgid "内置 Noto Sans CJK JP"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:268
+msgid "自动：跟随 Material 3 主题"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:270
+msgid "自定义颜色，覆盖主题"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:280
+msgid "跟随系统"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:281
+msgid "浅色"
+msgstr ""
+
+#: ../src/ui/pages/candidates.rs:282
+msgid "深色"
 msgstr ""
 
 #: ../src/ui/pages/chinese.rs:114
 msgid "参与同一段组字；至少启用一种"
+msgstr ""
+
+#: ../src/ui/pages/chinese.rs:225
+msgid "内置 MIT + 万象拼音词库"
+msgstr ""
+
+#: ../src/ui/pages/chinese.rs:234
+msgid "内置水杉 98 五笔词库"
 msgstr ""
 
 #: ../src/ui/pages/dictionaries.rs:133
@@ -305,6 +337,10 @@ msgstr ""
 
 #: ../src/ui/pages/dictionaries.rs:298
 msgid "默认目录"
+msgstr ""
+
+#: ../src/ui/pages/japanese.rs:145
+msgid "内置全量 Mozc 词典"
 msgstr ""
 
 #: ../src/ui/pages/languages.rs:100 ../resources/ui-prebuilt/languages.ui:12
@@ -529,22 +565,31 @@ msgid "候选窗口"
 msgstr ""
 
 #: ../resources/ui-prebuilt/candidates.ui:61
-msgid "这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。"
+msgid ""
+"这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。颜色设"
+"为“自动”时使用所选主题的 Material 3 配色。"
 msgstr ""
 
-#: ../resources/ui-prebuilt/candidates.ui:82
+#: ../resources/ui-prebuilt/candidates.ui:89
+#: ../resources/ui-prebuilt/candidates.ui:114
+#: ../resources/ui-prebuilt/candidates.ui:139
+#: ../resources/ui-prebuilt/candidates.ui:164
+msgid "跟随主题颜色"
+msgstr ""
+
+#: ../resources/ui-prebuilt/candidates.ui:98
 msgid "选择候选窗背景色"
 msgstr ""
 
-#: ../resources/ui-prebuilt/candidates.ui:97
+#: ../resources/ui-prebuilt/candidates.ui:123
 msgid "选择候选窗边框色"
 msgstr ""
 
-#: ../resources/ui-prebuilt/candidates.ui:112
+#: ../resources/ui-prebuilt/candidates.ui:148
 msgid "选择选中候选背景色"
 msgstr ""
 
-#: ../resources/ui-prebuilt/candidates.ui:127
+#: ../resources/ui-prebuilt/candidates.ui:173
 msgid "选择候选文本颜色"
 msgstr ""
 
@@ -789,18 +834,22 @@ msgstr ""
 msgid "返回（Alt+←）"
 msgstr ""
 
-#: ../resources/ui-prebuilt/window.ui:126
-msgid "设置"
-msgstr ""
-
-#: ../resources/ui-prebuilt/window.ui:168
+#: ../resources/ui-prebuilt/window.ui:73 ../resources/ui-prebuilt/window.ui:178
 msgid "保存"
 msgstr ""
 
-#: ../resources/ui-prebuilt/window.ui:180
+#: ../resources/ui-prebuilt/window.ui:74
+msgid "保存（Ctrl+S）"
+msgstr ""
+
+#: ../resources/ui-prebuilt/window.ui:136
+msgid "设置"
+msgstr ""
+
+#: ../resources/ui-prebuilt/window.ui:190
 msgid "预览配置"
 msgstr ""
 
-#: ../resources/ui-prebuilt/window.ui:192
+#: ../resources/ui-prebuilt/window.ui:202
 msgid "关于 Miuni 设置"
 msgstr ""

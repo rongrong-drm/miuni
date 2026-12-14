@@ -4,17 +4,17 @@
 //! ranking and the lattice edges. The character table is data, loaded from TSV,
 //! because wubi versions differ mainly in their root layout and code table.
 //!
-//! The first version is **New Century** (新世纪版). Adding wubi 86 or 98 is a
-//! new [`WubiVersion`] implementation plus a registry arm; the analysis code
-//! does not change.
+//! The default version is **Wubi 98** (98 版五笔). Adding 86 or other versions
+//! is a new [`WubiVersion`] implementation plus a registry arm; the analysis
+//! code does not change.
 //!
-//! No code table is bundled: the New Century table is published by 王码公司 with
-//! "all rights reserved, no commercial use", which is incompatible with Miuni's
-//! MIT/Apache-2.0 licence. Point `--wubi-table` at a table you are allowed to
-//! use; [`WubiModule::from_dictionary`] accepts the same TSV format as the
-//! pinyin dictionary (`code<TAB>surface<TAB>weight`).
+//! The bundled Wubi 98 table comes from Shuishan's IME dictionary
+//! (`data/wubi-shuishan.tsv`) and is exposed via [`bundled_dictionary`]. Point
+//! `zh.wubi.table` / `--wubi-table` at another table to replace it;
+//! [`WubiModule::from_dictionary`] accepts the same TSV format as the pinyin
+//! dictionary (`code<TAB>surface<TAB>weight`).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use miuni_core::{BytePos, LanguageId, ModuleId};
 use miuni_dict::{DictError, Dictionary};
@@ -23,6 +23,8 @@ use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDesc
 const MODULE_ID: ModuleId = ModuleId("zh-wubi");
 const MAX_EDGES: usize = 40;
 const MAX_PREFIX_KEYS: usize = 512;
+/// Shuishan Wubi 98 table converted to Miuni TSV.
+const BUNDLED_DICTIONARY: &str = include_str!("../../../data/wubi-shuishan.tsv");
 
 /// Properties that distinguish one wubi table generation from another.
 pub trait WubiVersion: Send + Sync {
@@ -32,17 +34,17 @@ pub trait WubiVersion: Send + Sync {
     fn max_code_len(&self) -> usize;
 }
 
-/// Wubi New Century (新世纪版).
+/// Wubi 98 (98 版五笔).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct NewCentury;
+pub struct Wubi98;
 
-impl WubiVersion for NewCentury {
+impl WubiVersion for Wubi98 {
     fn id(&self) -> &'static str {
-        "new-century"
+        "98"
     }
 
     fn display_name(&self) -> &'static str {
-        "新世纪五笔"
+        "五笔98"
     }
 
     fn max_code_len(&self) -> usize {
@@ -54,36 +56,49 @@ impl WubiVersion for NewCentury {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WubiVersionKind {
     #[default]
-    NewCentury,
+    Wubi98,
 }
 
 impl WubiVersionKind {
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
-            "new-century" | "newcentury" | "nc" | "06" | "新世纪" => Some(Self::NewCentury),
+            "98" | "wubi98" | "wubi-98" | "98wubi" | "98版" | "五笔98" => Some(Self::Wubi98),
             _ => None,
         }
     }
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::NewCentury => "new-century",
+            Self::Wubi98 => "98",
         }
     }
 
     pub fn version(self) -> Box<dyn WubiVersion> {
         match self {
-            Self::NewCentury => Box::new(NewCentury),
+            Self::Wubi98 => Box::new(Wubi98),
         }
     }
 }
 
 /// Available wubi versions.
-pub const WUBI_VERSIONS: &[&str] = &["new-century"];
+pub const WUBI_VERSIONS: &[&str] = &["98"];
 
 /// Resolve a version id. Future versions add one arm.
 pub fn version_by_id(id: &str) -> Option<Box<dyn WubiVersion>> {
     WubiVersionKind::parse(id).map(WubiVersionKind::version)
+}
+
+/// Parse the bundled Shuishan Wubi 98 table once and share it between modules.
+pub fn bundled_dictionary() -> Arc<Dictionary> {
+    static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    DICTIONARY
+        .get_or_init(|| {
+            let mut dictionary = Dictionary::parse_tsv(BUNDLED_DICTIONARY)
+                .expect("bundled Shuishan wubi dictionary");
+            dictionary.retain_unified_ideographs();
+            Arc::new(dictionary)
+        })
+        .clone()
 }
 
 /// Wubi input module backed by a code table.
@@ -213,7 +228,7 @@ mod tests {
     fn module(tsv: &str) -> WubiModule {
         let mut dictionary = Dictionary::parse_tsv(tsv).expect("valid table");
         dictionary.retain_unified_ideographs();
-        WubiModule::from_dictionary(WubiVersionKind::NewCentury, Arc::new(dictionary))
+        WubiModule::from_dictionary(WubiVersionKind::Wubi98, Arc::new(dictionary))
     }
 
     fn analyze(module: &WubiModule, input: &str, start: usize) -> Vec<LatticeEdge> {
@@ -260,16 +275,28 @@ mod tests {
     }
 
     #[test]
+    fn bundled_shuishan_dictionary_is_available() {
+        let dictionary = bundled_dictionary();
+        assert!(!dictionary.is_empty());
+        assert_eq!(dictionary.exact("wq")[0].surface, "你");
+        let module = WubiModule::from_dictionary(WubiVersionKind::Wubi98, dictionary);
+        let edges = analyze(&module, "a", 0);
+        assert_eq!(edges.first().map(|edge| edge.surface.as_str()), Some("工"));
+        let edges = analyze(&module, "wq", 0);
+        assert_eq!(edges.first().map(|edge| edge.surface.as_str()), Some("你"));
+    }
+
+    #[test]
     fn version_registry_is_extensible() {
-        assert!(version_by_id("new-century").is_some());
-        assert!(version_by_id("nc").is_some());
+        assert!(version_by_id("98").is_some());
+        assert!(version_by_id("wubi98").is_some());
         assert!(version_by_id("86").is_none());
         assert_eq!(
-            WubiVersionKind::parse("新世纪"),
-            Some(WubiVersionKind::NewCentury)
+            WubiVersionKind::parse("98版"),
+            Some(WubiVersionKind::Wubi98)
         );
-        assert_eq!(WUBI_VERSIONS, ["new-century"]);
-        assert_eq!(NewCentury.max_code_len(), 4);
+        assert_eq!(WUBI_VERSIONS, ["98"]);
+        assert_eq!(Wubi98.max_code_len(), 4);
     }
 
     #[test]

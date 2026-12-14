@@ -1,11 +1,11 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
     os::fd::AsFd,
     path::{Path, PathBuf},
     sync::Arc,
-    time::UNIX_EPOCH,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use miuni_config::Config;
@@ -27,13 +27,14 @@ use miuni_protocol::{
     virtual_keyboard_v1::{zwp_virtual_keyboard_manager_v1, zwp_virtual_keyboard_v1},
 };
 use miuni_romaji::{RomajiModule, RomajiStandard};
-use miuni_ui::{FontRole, PopupStyle};
+use miuni_ui::{ColorScheme, FontRole, PopupPalette, PopupStyle};
 use miuni_variant::Variant;
 use miuni_wubi::{WubiModule, WubiVersionKind};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
     protocol::{
-        wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_compositor, wl_output, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+        wl_surface,
     },
 };
 use xkbcommon::xkb;
@@ -43,6 +44,11 @@ mod modes;
 const PURPOSE_PASSWORD: u32 = 8;
 const PURPOSE_PIN: u32 = 9;
 const HINT_SENSITIVE: u32 = 0x80;
+
+/// Vertical wheel units that move the candidate selection by one row. One
+/// classic wheel notch reports 15.0; high-resolution touchpads report smaller
+/// deltas that accumulate until this threshold is crossed.
+const POINTER_AXIS_STEP: f64 = 10.0;
 
 /// Offset between an evdev/Linux keycode and the XKB keycode that looks it up
 /// in a keymap.
@@ -206,14 +212,19 @@ fn collect_system_surfaces(config: &Config) -> HashSet<String> {
             add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
         }
     }
-    if !config.zh.wubi.table.trim().is_empty() {
-        if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
-            add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
-        }
+    if config.zh.wubi.table.trim().is_empty() {
+        add_dictionary_surfaces(&mut set, &miuni_wubi::bundled_dictionary(), zh_variant);
+    } else if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
+        add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
     }
-    if !config.ja.dictionary.trim().is_empty() {
-        if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.ja.dictionary)) {
-            add_dictionary_surfaces(&mut set, &dictionary, ja_variant);
+    if config.ja.dictionary.trim().is_empty() {
+        add_dictionary_surfaces(&mut set, &miuni_romaji::bundled_dictionary(), ja_variant);
+    } else {
+        match Dictionary::load(expand_tilde(&config.ja.dictionary)) {
+            Ok(dictionary) => add_dictionary_surfaces(&mut set, &dictionary, ja_variant),
+            Err(_) => {
+                add_dictionary_surfaces(&mut set, &miuni_romaji::bundled_dictionary(), ja_variant)
+            }
         }
     }
     for word in COMMON_WORDS {
@@ -239,6 +250,8 @@ struct State {
     seat: Option<wl_seat::WlSeat>,
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
+    outputs: HashMap<u32, (wl_output::WlOutput, i32)>,
+    buffer_scale: i32,
     input_method_manager: Option<zwp_input_method_manager_v2::ZwpInputMethodManagerV2>,
     virtual_keyboard_manager: Option<zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1>,
     input_method: Option<zwp_input_method_v2::ZwpInputMethodV2>,
@@ -261,6 +274,7 @@ struct State {
     pointer: Option<wl_pointer::WlPointer>,
     pointer_on_popup: bool,
     pointer_position: (f64, f64),
+    axis_accumulator: f64,
     input_mode: InputMode,
     mode_buffer: String,
     mode_candidates: Vec<String>,
@@ -278,6 +292,8 @@ struct State {
     /// therefore not be forwarded to the application.
     suppressed_release: HashSet<u32>,
     popup_style: miuni_ui::PopupStyle,
+    color_scheme: ColorScheme,
+    theme_checked: Instant,
     fonts: miuni_ui::FontSet,
     serial: u32,
     active: bool,
@@ -373,10 +389,14 @@ impl State {
         let mode_bindings = ModeBindings::from_config(&config)?;
         let mixed = config.assembly.mode == "mixed";
         let watched = watched_files(&config, config_path.as_deref(), &user_store);
+        let color_scheme = color_scheme_for(&config);
+        let style = popup_style(&config, color_scheme);
         Ok(Self {
             seat: None,
             compositor: None,
             shm: None,
+            outputs: HashMap::new(),
+            buffer_scale: 1,
             input_method_manager: None,
             virtual_keyboard_manager: None,
             input_method: None,
@@ -397,6 +417,7 @@ impl State {
             pointer: None,
             pointer_on_popup: false,
             pointer_position: (0.0, 0.0),
+            axis_accumulator: 0.0,
             input_mode: InputMode::Normal,
             mode_buffer: String::new(),
             mode_candidates: Vec::new(),
@@ -411,7 +432,9 @@ impl State {
             pending_shift: None,
             pending_modifiers: None,
             suppressed_release: HashSet::new(),
-            popup_style: popup_style(&config),
+            popup_style: style,
+            color_scheme,
+            theme_checked: Instant::now(),
             fonts: miuni_ui::FontSet::discover(
                 Some(&expanded_path(&config.candidates.font)),
                 Some(&expanded_path(&config.candidates.japanese_font)),
@@ -501,7 +524,9 @@ impl State {
         self.exit_mode();
         self.mixed = config.assembly.mode == "mixed";
         self.shift_tap_mode = config.slots.shift_tap;
-        self.popup_style = popup_style(&config);
+        self.color_scheme = color_scheme_for(&config);
+        self.popup_style = popup_style(&config, self.color_scheme);
+        self.theme_checked = Instant::now();
         self.fonts = miuni_ui::FontSet::discover(
             Some(&expanded_path(&config.candidates.font)),
             Some(&expanded_path(&config.candidates.japanese_font)),
@@ -516,6 +541,29 @@ impl State {
         }
         println!("config reloaded: {} mode", self.config.assembly.mode);
         Ok(())
+    }
+
+    /// Re-detect the desktop colour scheme for `popup.theme = auto`.
+    ///
+    /// Theme changes are rare, so detection is throttled and only runs on
+    /// activation: the popup is destroyed and recreated on every activation,
+    /// which is also the moment a new scheme should be picked up.
+    fn refresh_popup_theme(&mut self) {
+        if self.config.popup.theme != "auto" {
+            return;
+        }
+        if self.theme_checked.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.theme_checked = Instant::now();
+        let scheme = ColorScheme::detect();
+        if scheme != self.color_scheme {
+            self.color_scheme = scheme;
+            self.popup_style = popup_style(&self.config, scheme);
+            if self.verbose {
+                eprintln!("popup theme: {scheme:?}");
+            }
+        }
     }
 
     fn exit_mode(&mut self) {
@@ -707,6 +755,26 @@ impl State {
         Some(row as usize)
     }
 
+    /// Highest integer scale any connected output currently uses.
+    fn max_output_scale(&self) -> i32 {
+        self.outputs
+            .values()
+            .map(|(_, scale)| *scale)
+            .max()
+            .unwrap_or(1)
+            .clamp(1, 8)
+    }
+
+    /// Buffer scale for the popup.
+    ///
+    /// The compositor's `preferred_buffer_scale` and the integer scale of every
+    /// connected output are combined: rendering at the largest known scale
+    /// keeps the first frame crisp before the surface's own preference arrives
+    /// and still looks sharp when the popup moves between mixed-DPI monitors.
+    fn effective_buffer_scale(&self) -> i32 {
+        self.buffer_scale.max(self.max_output_scale()).clamp(1, 8)
+    }
+
     fn open_context_menu(&mut self, index: usize, qh: &QueueHandle<Self>) {
         if self.input_mode != InputMode::Normal || !self.config.user_dict.enabled {
             return;
@@ -896,6 +964,60 @@ impl State {
         }
     }
 
+    /// Move the highlighted row by `delta` without wrapping. Returns whether
+    /// the selection actually changed.
+    fn scroll_selection(&mut self, delta: isize) -> bool {
+        if let Some(menu) = &mut self.context_menu {
+            let next = (menu.selected as isize + delta).clamp(0, 1) as usize;
+            let changed = next != menu.selected;
+            menu.selected = next;
+            return changed;
+        }
+        if self.input_mode != InputMode::Normal {
+            let len = self.mode_candidates.len();
+            if len == 0 {
+                return false;
+            }
+            let next = (self.mode_selected as isize + delta).clamp(0, len as isize - 1) as usize;
+            let changed = next != self.mode_selected;
+            self.mode_selected = next;
+            return changed;
+        }
+        let len = self.coordinator.candidates().len();
+        if len == 0 {
+            return false;
+        }
+        let current = self.coordinator.selected_index();
+        let next = (current as isize + delta).clamp(0, len as isize - 1) as usize;
+        next != current && self.coordinator.select(next)
+    }
+
+    /// Consume vertical wheel input while the pointer is over the popup.
+    ///
+    /// Only the vertical axis is handled: horizontal wheel is deliberately
+    /// ignored so it can never be turned into candidate movement.
+    fn handle_pointer_axis(&mut self, value: f64, qh: &QueueHandle<Self>) {
+        if value == 0.0 {
+            return;
+        }
+        if self.axis_accumulator != 0.0 && self.axis_accumulator.signum() != value.signum() {
+            self.axis_accumulator = 0.0;
+        }
+        self.axis_accumulator += value;
+        let mut changed = false;
+        while self.axis_accumulator >= POINTER_AXIS_STEP {
+            self.axis_accumulator -= POINTER_AXIS_STEP;
+            changed |= self.scroll_selection(1);
+        }
+        while self.axis_accumulator <= -POINTER_AXIS_STEP {
+            self.axis_accumulator += POINTER_AXIS_STEP;
+            changed |= self.scroll_selection(-1);
+        }
+        if changed {
+            self.update_popup(qh);
+        }
+    }
+
     #[allow(clippy::collapsible_if, clippy::collapsible_match)]
     fn handle_pointer_button(&mut self, button: u32, qh: &QueueHandle<Self>) {
         const BTN_LEFT: u32 = 0x110;
@@ -1070,14 +1192,16 @@ impl State {
         }
 
         let roles = self.display_font_roles();
+        let scale = self.effective_buffer_scale();
+        let style = self.popup_style.scaled(scale);
         let rendered = miuni_ui::render_candidates_with_font_set(
             &candidates,
             &roles,
             selected,
-            &self.popup_style,
+            &style,
             &self.fonts,
         )
-        .or_else(|| miuni_ui::render_candidates_styled(&candidates, selected, &self.popup_style));
+        .or_else(|| miuni_ui::render_candidates_styled(&candidates, selected, &style));
         let Some(rendered) = rendered else {
             self.destroy_popup();
             return;
@@ -1086,7 +1210,10 @@ impl State {
         let new_buffer = self.create_buffer(&rendered, qh);
         if self.popup.is_none() {
             if self.verbose {
-                eprintln!("popup: {}x{}", rendered.width, rendered.height);
+                eprintln!(
+                    "popup: {}x{} at scale {scale}",
+                    rendered.width, rendered.height
+                );
             }
             let compositor = self.compositor.as_ref().expect("compositor");
             let surface = compositor.create_surface(qh, ());
@@ -1101,6 +1228,7 @@ impl State {
         }
 
         let popup = self.popup.as_mut().expect("popup");
+        popup.surface.set_buffer_scale(scale);
         popup.surface.attach(Some(&new_buffer), 0, 0);
         popup
             .surface
@@ -1380,7 +1508,11 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     state.seat = Some(registry.bind(name, version.min(7), qh, ()));
                 }
                 "wl_compositor" if state.compositor.is_none() => {
-                    state.compositor = Some(registry.bind(name, version.min(4), qh, ()));
+                    state.compositor = Some(registry.bind(name, version.min(6), qh, ()));
+                }
+                "wl_output" => {
+                    let output: wl_output::WlOutput = registry.bind(name, version.min(4), qh, ());
+                    state.outputs.insert(name, (output, 1));
                 }
                 "wl_shm" if state.shm.is_none() => {
                     state.shm = Some(registry.bind(name, 1, qh, ()));
@@ -1393,7 +1525,13 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 _ => {}
             },
-            wl_registry::Event::GlobalRemove { .. } => {}
+            wl_registry::Event::GlobalRemove { name } => {
+                if let Some((output, _)) = state.outputs.remove(&name) {
+                    if output.version() >= 3 {
+                        output.release();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -1447,9 +1585,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
                     .as_ref()
                     .is_some_and(|popup| popup.surface.id() == surface.id());
                 state.pointer_position = (surface_x, surface_y);
+                state.axis_accumulator = 0.0;
             }
             wl_pointer::Event::Leave { .. } => {
                 state.pointer_on_popup = false;
+                state.axis_accumulator = 0.0;
             }
             wl_pointer::Event::Motion {
                 surface_x,
@@ -1468,7 +1608,69 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
             } if state.pointer_on_popup => {
                 state.handle_pointer_button(button, qh);
             }
+            wl_pointer::Event::Axis {
+                axis: WEnum::Value(axis),
+                value,
+                ..
+            } if state.pointer_on_popup => {
+                if axis == wl_pointer::Axis::VerticalScroll {
+                    state.handle_pointer_axis(value, qh);
+                }
+            }
+            wl_pointer::Event::AxisSource { .. } | wl_pointer::Event::AxisStop { .. } => {
+                state.axis_accumulator = 0.0;
+            }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_surface::WlSurface, ()> for State {
+    fn event(
+        state: &mut Self,
+        surface: &wl_surface::WlSurface,
+        event: wl_surface::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_surface::Event::PreferredBufferScale { factor } = event {
+            let is_popup = state
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.surface.id() == surface.id());
+            if is_popup {
+                let factor = factor.clamp(1, 8);
+                if factor != state.buffer_scale {
+                    state.buffer_scale = factor;
+                    state.update_popup(qh);
+                }
+            }
+        }
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, ()> for State {
+    fn event(
+        state: &mut Self,
+        output: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Scale { factor } = event {
+            let factor = factor.clamp(1, 8);
+            let mut changed = false;
+            for (stored, scale) in state.outputs.values_mut() {
+                if stored.id() == output.id() && *scale != factor {
+                    *scale = factor;
+                    changed = true;
+                }
+            }
+            if changed && state.popup.is_some() {
+                state.update_popup(qh);
+            }
         }
     }
 }
@@ -1493,6 +1695,7 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 }
                 state.content_hint = 0;
                 state.content_purpose = 0;
+                state.refresh_popup_theme();
                 state.coordinator.clear();
                 state.suppressed_release.clear();
                 state.pending_shift = None;
@@ -1799,16 +2002,48 @@ fn decoder_config(config: &Config) -> DecoderConfig {
     }
 }
 
-fn popup_style(config: &Config) -> PopupStyle {
+fn color_scheme_for(config: &Config) -> ColorScheme {
+    match config.popup.theme.as_str() {
+        "light" => ColorScheme::Light,
+        "dark" => ColorScheme::Dark,
+        _ => ColorScheme::detect(),
+    }
+}
+
+/// Resolve one colour override. `0x00000000` means "use the Material 3 role".
+fn themed_color(override_color: u32, themed: u32) -> u32 {
+    if override_color == 0 {
+        themed
+    } else {
+        override_color
+    }
+}
+
+fn popup_style(config: &Config, scheme: ColorScheme) -> PopupStyle {
+    let palette = PopupPalette::material(scheme);
+    let text_override = config.popup.text;
     PopupStyle {
         char_width: config.popup.char_width,
         line_height: config.popup.line_height,
         max_width: config.popup.max_width,
         padding: config.popup.padding,
-        background: config.popup.background,
-        border: config.popup.border,
-        selected: config.popup.selected,
-        text: config.popup.text,
+        corner_radius: config.popup.corner_radius,
+        font_px: (config.popup.line_height - 4).max(10),
+        scale: 1,
+        background: themed_color(config.popup.background, palette.background),
+        border: themed_color(config.popup.border, palette.border),
+        selected: themed_color(config.popup.selected, palette.selected),
+        selected_text: if text_override == 0 {
+            palette.selected_text
+        } else {
+            text_override
+        },
+        text: themed_color(text_override, palette.text),
+        number: if text_override == 0 {
+            palette.number
+        } else {
+            text_override
+        },
     }
 }
 
@@ -1867,9 +2102,8 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
             }
             "wubi" => {
                 let kind = WubiVersionKind::parse(&config.zh.wubi.version).unwrap_or_default();
-                let mut dictionary = if config.zh.wubi.table.trim().is_empty() {
-                    Dictionary::new()
-                } else {
+                let custom_table = !config.zh.wubi.table.trim().is_empty();
+                let mut dictionary = if custom_table {
                     match Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
                         Ok(mut dictionary) => {
                             dictionary.retain_unified_ideographs();
@@ -1883,6 +2117,8 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                             Dictionary::new()
                         }
                     }
+                } else {
+                    (*miuni_wubi::bundled_dictionary()).clone()
                 };
                 dictionary.merge_override(user_words.clone());
                 if dictionary.is_empty() {
@@ -1895,10 +2131,10 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                 println!(
                     "wubi: {} rows{}",
                     dictionary.len(),
-                    if config.zh.wubi.table.trim().is_empty() {
-                        String::new()
-                    } else {
+                    if custom_table {
                         format!(" from {}", config.zh.wubi.table)
+                    } else {
+                        " from bundled Shuishan dictionary".to_owned()
                     }
                 );
                 modules.push(Box::new(WubiModule::from_dictionary(
@@ -1960,7 +2196,7 @@ fn build_modules(
                     RomajiStandard::parse(&config.ja.romaji_standard).unwrap_or_default();
                 let mut module = RomajiModule::with_options(standard, config.ja.katakana_on_shift);
                 let mut dictionary = if config.ja.dictionary.trim().is_empty() {
-                    Dictionary::new()
+                    miuni_romaji::bundled_dictionary()
                 } else {
                     match Dictionary::load(expand_tilde(&config.ja.dictionary)) {
                         Ok(mut dictionary) => {
@@ -1970,23 +2206,29 @@ fn build_modules(
                                 dictionary.len(),
                                 config.ja.dictionary
                             );
-                            dictionary
+                            Arc::new(dictionary)
                         }
                         Err(error) => {
                             eprintln!(
-                                "warning: cannot load Japanese dictionary {}: {error}",
+                                "warning: cannot load Japanese dictionary {}: {error}; \
+                                 falling back to the bundled Mozc dictionary",
                                 config.ja.dictionary
                             );
-                            Dictionary::new()
+                            miuni_romaji::bundled_dictionary()
                         }
                     }
                 };
-                dictionary.merge_override(user_store.merged_for_language("ja"));
+                let user_words = user_store.merged_for_language("ja");
+                if !user_words.is_empty() {
+                    let mut merged = (*dictionary).clone();
+                    merged.merge_override(user_words);
+                    dictionary = Arc::new(merged);
+                }
                 if !dictionary.is_empty() {
                     module = RomajiModule::with_dictionary(
                         standard,
                         config.ja.katakana_on_shift,
-                        Arc::new(dictionary),
+                        dictionary,
                     );
                 }
                 let module: Box<dyn ImeModule> = Box::new(module);
@@ -2097,7 +2339,6 @@ fn parse_slots(spec: &str) -> Result<SlotSet, String> {
 }
 
 wayland_client::delegate_noop!(State: ignore wl_compositor::WlCompositor);
-wayland_client::delegate_noop!(State: ignore wl_surface::WlSurface);
 wayland_client::delegate_noop!(State: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(State: ignore wl_buffer::WlBuffer);
@@ -2158,12 +2399,12 @@ fn print_help() {
     println!();
     println!("Chinese:");
     println!("  --zh-scheme pinyin            full pinyin (default)");
-    println!("  --zh-scheme wubi              wubi New Century");
+    println!("  --zh-scheme wubi              wubi 98");
     println!("  --zh-scheme pinyin+wubi       both compete in the same slot");
     println!("  --double-pinyin               dual-key pinyin input");
     println!("  --shuangpin ziranma            natural-code double pinyin");
-    println!("  --wubi new-century             wubi version (only New Century)");
-    println!("  --wubi-table PATH              TSV code table, not bundled for licence reasons");
+    println!("  --wubi 98                      wubi version (only 98)");
+    println!("  --wubi-table PATH              TSV code table (overrides bundled Shuishan table)");
     println!("  --pinyin-dict PATH             extra pinyin TSV dictionary");
     println!("  --traditional                  convert Chinese candidates to Traditional Chinese");
     println!("  --no-traditional               keep Simplified Chinese (default)");
@@ -2174,10 +2415,10 @@ fn print_help() {
     println!("  --kyujitai                     convert kanji candidates to old-style kyūjitai");
     println!("  --no-kyujitai                  keep shinjitai kanji (default)");
     println!(
-        "  --font PATH                    Chinese/fallback candidate font (default: built-in MiSans)"
+        "  --font PATH                    Chinese/fallback font (default: built-in MiSans + Lorchin Sans)"
     );
     println!(
-        "  --ja-font PATH                 Japanese candidate font (default: built-in Noto Sans CJK JP)"
+        "  --ja-font PATH                 Japanese candidate font (default: built-in Noto Sans CJK JP + Lorchin Sans)"
     );
     println!();
     println!("Assembly:");
@@ -2709,11 +2950,12 @@ mod tests {
     }
 
     #[test]
-    fn wubi_without_a_table_is_skipped_with_a_warning() {
+    fn wubi_without_a_custom_table_uses_bundled_shuishan_dictionary() {
         let mut config = Config::default();
         config.zh.schemes = vec!["wubi".to_owned()];
         let modules = build_modules(&config, &[LanguageId::ZH; 3], &UserDictStore::default());
-        assert!(modules.is_empty());
+        assert_eq!(modules.len(), 1);
+        assert_eq!(modules[0].descriptor().id.as_str(), "zh-wubi");
     }
 
     #[test]
@@ -2876,6 +3118,37 @@ mod tests {
     }
 
     #[test]
+    fn wheel_selection_moves_and_clamps() {
+        let mut config = Config::default();
+        config.user_dict.enabled = false;
+        let slots = SlotSet::new([LanguageId::EN; 3]);
+        let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
+        let mut state = State::new(config, None, Vec::new(), slots, bindings).expect("state");
+
+        state.context_menu = Some(ContextMenu {
+            candidate: "你好".to_owned(),
+            selected: 0,
+        });
+        assert!(state.scroll_selection(1));
+        assert_eq!(state.display_selected(), 1);
+        assert!(!state.scroll_selection(1), "clamps at the last row");
+        assert_eq!(state.display_selected(), 1);
+        assert!(state.scroll_selection(-1));
+        assert_eq!(state.display_selected(), 0);
+        assert!(!state.scroll_selection(-1), "clamps at the first row");
+
+        state.context_menu = None;
+        state.input_mode = InputMode::V;
+        state.mode_candidates = vec!["①".to_owned(), "②".to_owned(), "③".to_owned()];
+        state.mode_selected = 1;
+        assert!(state.scroll_selection(1));
+        assert_eq!(state.mode_selected, 2);
+        assert!(!state.scroll_selection(1));
+        assert!(state.scroll_selection(-1));
+        assert_eq!(state.mode_selected, 1);
+    }
+
+    #[test]
     fn system_words_are_protected_from_personal_actions() {
         let directory = tempfile::tempdir().expect("tempdir");
         let mut config = Config::default();
@@ -2888,16 +3161,22 @@ mod tests {
         state.apply_candidate_action("你好", CandidateAction::Promote);
         assert!(!state.user_store.contains_surface("你好"));
 
-        state.coordinator.push_text("zidingyi");
-        state.apply_candidate_action("自定义词", CandidateAction::Promote);
-        assert!(state.user_store.contains_surface("自定义词"));
+        // Not a word in the bundled lexicons: it is assembled from single-char
+        // edges, so 置顶/删除 operate on the personal dictionary.
+        state.coordinator.push_text("fofofo");
         assert_eq!(
             state.coordinator.selected_surface().as_deref(),
-            Some("自定义词")
+            Some("佛佛佛")
+        );
+        state.apply_candidate_action("佛佛佛", CandidateAction::Promote);
+        assert!(state.user_store.contains_surface("佛佛佛"));
+        assert_eq!(
+            state.coordinator.selected_surface().as_deref(),
+            Some("佛佛佛")
         );
 
-        state.apply_candidate_action("自定义词", CandidateAction::Delete);
-        assert!(!state.user_store.contains_surface("自定义词"));
+        state.apply_candidate_action("佛佛佛", CandidateAction::Delete);
+        assert!(!state.user_store.contains_surface("佛佛佛"));
     }
 
     #[test]
@@ -2969,5 +3248,26 @@ mod tests {
         let modules = build_modules(&config, &[LanguageId::ZH; 3], &UserDictStore::default());
         assert_eq!(modules.len(), 1);
         assert_eq!(modules[0].descriptor().id.as_str(), "zh-wubi");
+    }
+
+    #[test]
+    fn popup_style_uses_material_colours_until_overridden() {
+        let config = Config::default();
+        let light = PopupPalette::material(ColorScheme::Light);
+        let dark = PopupPalette::material(ColorScheme::Dark);
+        assert_eq!(
+            popup_style(&config, ColorScheme::Light).background,
+            light.background
+        );
+        assert_eq!(popup_style(&config, ColorScheme::Dark).text, dark.text);
+        assert_ne!(light.background, dark.background);
+
+        let mut config = Config::default();
+        config.popup.background = 0xff12_3456;
+        config.popup.text = 0xffab_cdef;
+        let style = popup_style(&config, ColorScheme::Light);
+        assert_eq!(style.background, 0xff12_3456);
+        assert_eq!(style.text, 0xffab_cdef);
+        assert_eq!(style.selected_text, 0xffab_cdef);
     }
 }

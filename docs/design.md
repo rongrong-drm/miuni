@@ -1,6 +1,6 @@
 # Miuni 输入法架构草案
 
-> 状态：M1 已实现；M2 罗马字与 Mozc 词典转换、M3 自然码双拼、M4 五笔引擎、M5 三语言加权混合与热重载、U/V 临时模式、个人词库与候选菜单已接入（五笔码表因版权不内置）。已确定：niri、自然码双拼、同一组字段内的中/日/英混合分词、宽松许可词典优先并提供通用导入器。所有东亚文字统一按 Unicode 18.0 CJK 统一表意文字区段处理。
+> 状态：M1 已实现；M2 罗马字与 Mozc 词典转换、M3 自然码双拼、M4 五笔引擎、M5 三语言加权混合与热重载、U/V 临时模式、个人词库与候选菜单已接入。中文内置 MIT 基础词库与万象拼音核心词库（CC BY 4.0），五笔默认使用内置水杉输入法 98 五笔词库（GPL-3.0 及上游通知），日文内置全量 Mozc 词典，均随应用分发。已确定：niri、自然码双拼、同一组字段内的中/日/英混合分词、逐项记录上游与许可证并提供通用导入器。所有东亚文字统一按 Unicode 18.0 CJK 统一表意文字区段处理。
 
 ## 1. 目标
 
@@ -352,13 +352,20 @@ Wayland，便于单测。新增模式只需加一个 `InputMode` 变体、候选
 
 - 右键候选词打开两行菜单：删除、置顶；左键候选词直接提交。
 - 指针事件通过 `wl_seat.get_pointer` 接收，行号由 popup 内边距和行高计算。
+- 候选窗上的上下滚轮（`wl_pointer.axis` 垂直轴）逐项移动高亮；水平轴忽略，
+  不会改变候选。高分辨率滚轮按 `POINTER_AXIS_STEP` 累积后再步进。
+- HiDPI：监听每个 `wl_output` 的 `scale` 和 `wl_surface.preferred_buffer_scale`，
+  用整数倍缓冲渲染并 `set_buffer_scale`；1.25/1.5 等分数缩放由合成器降采样，
+  字号和行高保持逻辑像素不变，避免 1x 缓冲放大导致的模糊。
+- Wayland 不允许客户端全局抓取指针，因此滚轮只在指针位于候选窗上时由输入法
+  消费；指针离开候选窗后，滚动仍属于应用。
 - 如果合成器不把指针事件送给 `input_popup` surface，可用 `Menu` 或 `Shift+F10`
   打开同一菜单。
 - 删除：从所有个人词库移除该 surface。
 - 置顶：把当前原始编码和候选 surface 写入 `user_dict.default`，权重
   `USER_TOP_WEIGHT`。
-- **系统词库保护**：`collect_system_surfaces()` 汇总内置拼音词库、配置的
-  Rime/Mozc 导入词库、五笔码表和英文词表；只要 surface 在其中，删除和置顶都
+- **系统词库保护**：`collect_system_surfaces()` 汇总内置拼音词库（MIT + 万象）、
+  内置或配置的水杉/自定义五笔码表、内置或配置的 Mozc 词库和英文词表；只要 surface 在其中，删除和置顶都
   拒绝执行，只打印提示。这样系统词条不会被个人词库“删掉”或强行置顶。
 - 操作后重建协调器并重新分析当前缓冲区，删除的候选立即消失，置顶的候选立即
   升到首位。
@@ -391,7 +398,8 @@ Wayland，便于单测。新增模式只需加一个 `InputMode` 变体、候选
 ```
 
 候选窗口作为独立 UI 模块：使用 niri 的 input-method popup，不参与输入法逻辑。
-候选按语言选择字体：中文默认内置 MiSans，日文默认内置 Noto Sans CJK JP，避免同一个
+候选按语言选择字体：中文默认内置 MiSans，日文默认内置 Noto Sans CJK JP，MiSans/Noto
+缺字时逐字回退到内置落尘无衬（Lorchin Sans）P0/P2；避免同一个
 Unicode 码位在中日字形标准下混淆。
 
 ## 5. 模块接口方向
@@ -539,15 +547,16 @@ path_cost =
 - 双拼规则独立于词典，使用数据表描述。
 - 默认不捆绑 GPL 规则文件；使用独立实现或经审计的宽松许可数据，并保留来源说明。
 
-### 7.2 中文五笔（新世纪优先）
+### 7.2 中文五笔（98 版）
 
-- 先实现新世纪版引擎（已实现，`miuni-wubi`）。
+- 实现 98 版五笔引擎（已实现，`miuni-wubi`）。
 - 支持单字全码、前缀匹配、候选选择。
 - 词组编码按五笔词组规则生成或导入（引擎支持词条，词组码表待做）。
 - 五笔 86、98 等作为独立版本文案和数据，不改变核心模块接口；`WubiVersion`
   只描述最大码长等版本属性，码表是纯数据。
-- 新世纪版码表版权属于王码公司且禁止商用，仓库不内置；用
-  `tools/import_wubi06.py` 自行导入，或提供自有许可码表。
+- 默认使用内置的水杉输入法 98 五笔词库（`data/wubi-shuishan.tsv`，来自
+  `metasequoiaime/msime-dictionary`，按 GPL-3.0 与上游通知分发）；`zh.wubi.table`
+  非空时替换为自有许可码表。
 - 字根拆分规则可用于扩展，但第一版不必先实现完整拆分引擎。
 
 ### 7.3 日文 romaji
@@ -638,9 +647,10 @@ code -> [Entry { surface, cost, frequency, pos, annotation }]
 | 模块 | 候选来源 | 许可方向 |
 | --- | --- | --- |
 | 自然码双拼 / 全拼 | `mozillazg/pinyin-data` + `phrase-pinyin-data` + jieba 词频 | MIT |
-| 五笔新世纪 | `CNMan/UnicodeCJK-WuBi06` 单字全码，仅用户自行导入 | 王码公司保留权利，禁止商用，不随仓库分发 |
+| 全拼（词语） | 万象拼音核心词库（`amzxyz/rime-wanxiang-data` 七份词表合并） | CC BY 4.0，署名 amzxyz，单独文件、保留许可与改动说明 |
+| 五笔 98 | 水杉输入法词库（`metasequoiaime/msime-dictionary` 98 五笔主表、Fcitx 补充与词组表） | GPL-3.0 及上游通知，保留原始源文件与许可证 |
 | 五笔 86 | KyleBing/rime-wubi86-jidian | 当前上游为 MIT，需固定提交 |
-| 日文 | Mozc OSS dictionary | BSD-3-Clause，保留 IPAdic 等通知 |
+| 日文 | Mozc OSS dictionary（全量内置） | BSD-3-Clause，保留 IPAdic 等通知 |
 | 英文 | Unlicense 词表 + MIT 频率数据 | Unlicense / MIT |
 
 每个数据源必须单独记录上游仓库、提交、文件哈希、许可证全文和修改说明。不能把不同许可证的词典混在一个文件后只标项目总许可证。
@@ -749,20 +759,21 @@ miuni/
 ### M2：日文与同段混合（已实现）
 
 - 日文 romaji 状态机与假名转换（已实现，三种标准兼容，片假名模式已实现）。
-- Mozc 词典导入与假名 → 汉字候选（已实现，`miuni-dict -l ja` + `ja.dictionary`）。
+- Mozc 词典与假名 → 汉字候选（已实现，全量词库内置于 `data/ja-mozc.tsv`；`ja.dictionary` 可替换）。
 - 英文 + 日文同段混合分词（格解码已支持）。
 
 ### M3：自然码双拼（已实现）
 
 - 自然码规则表（已实现）。
-- 拼音词典导入（已实现，内置 72,994 行；Rime 导入通过 `miuni-dict -l zh`）。
+- 拼音词典（已实现，内置 MIT 基础词库 72,994 行 + 万象拼音核心词库约 173 万行；`miuni-dict -l zh` 可追加）。
 - 中文 standalone（已实现）。
 - 中文 + 英文同段混合（已实现并测试）。
 
-### M4：五笔新世纪（引擎已实现）
+### M4：五笔 98（引擎已实现）
 
-- 新世纪版码表与词组规则（码表因版权不内置，引擎已实现）。
-- 五笔 standalone（引擎已接入，有码表即可用）。
+- 98 版码表与词组规则（已实现：默认内置水杉输入法 98 五笔词库，可用
+  `zh.wubi.table` 替换）。
+- 五笔 standalone（引擎已接入，默认开箱即用）。
 - 中文双拼 + 五笔 + 英文混合（格解码已支持，待补黄金用例）。
 
 ### M5：三语言加权拼装（已实现）
@@ -775,7 +786,8 @@ miuni/
 
 - U/V 临时模式（已实现：Unicode、数字/日期/时间/符号）。
 - 个人词库与候选右键菜单（已实现：多命名词库、删除、置顶、系统词保护）。
-- 候选 popup 与语言标签美化。
+- 候选 popup 的 Material 3 配色、圆角与选中 pill（已实现：`popup.theme` 自动跟随深浅色）。
+- 语言标签美化。
 - 用户词频学习。
 - 逐 token 锁定/改写。
 - 更多双拼/五笔版本。
@@ -802,4 +814,5 @@ miuni/
 - Mozc OSS dictionary: https://github.com/google/mozc/tree/master/src/data/dictionary_oss
 - 五笔 86 极点码表: https://github.com/KyleBing/rime-wubi86-jidian
 - 万象拼音数据: https://github.com/amzxyz/rime-wanxiang-data
+- 水杉输入法词库: https://github.com/metasequoiaime/msime-dictionary
 - 类似多语言方案的行为参考（不作为运行时依赖）: https://github.com/snomiao/rime-snomiao

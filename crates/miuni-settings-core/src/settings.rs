@@ -117,10 +117,12 @@ impl SettingsModel {
             }
             "candidates.font" => Value::Text(config.candidates.font.clone()),
             "candidates.japanese_font" => Value::Text(config.candidates.japanese_font.clone()),
+            "popup.theme" => Value::Text(config.popup.theme.clone()),
             "popup.char_width" => Value::Integer(i64::from(config.popup.char_width)),
             "popup.line_height" => Value::Integer(i64::from(config.popup.line_height)),
             "popup.max_width" => Value::Integer(i64::from(config.popup.max_width)),
             "popup.padding" => Value::Integer(i64::from(config.popup.padding)),
+            "popup.corner_radius" => Value::Integer(i64::from(config.popup.corner_radius)),
             "popup.background" => Value::Text(format_color(config.popup.background)),
             "popup.border" => Value::Text(format_color(config.popup.border)),
             "popup.selected" => Value::Text(format_color(config.popup.selected)),
@@ -243,6 +245,7 @@ impl SettingsModel {
             ("candidates.japanese_font", Value::Text(text)) => {
                 config.candidates.japanese_font = text;
             }
+            ("popup.theme", Value::Text(text)) => config.popup.theme = text,
             ("popup.char_width", Value::Integer(value)) => {
                 config.popup.char_width = i32::try_from(value).map_err(|_| "超出范围")?;
             }
@@ -254,6 +257,9 @@ impl SettingsModel {
             }
             ("popup.padding", Value::Integer(value)) => {
                 config.popup.padding = i32::try_from(value).map_err(|_| "超出范围")?;
+            }
+            ("popup.corner_radius", Value::Integer(value)) => {
+                config.popup.corner_radius = i32::try_from(value).map_err(|_| "超出范围")?;
             }
             ("popup.background", Value::Text(text)) => {
                 config.popup.background = parse_color(&text).ok_or("颜色格式错误")?;

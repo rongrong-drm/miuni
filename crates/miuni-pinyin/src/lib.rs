@@ -27,6 +27,10 @@ const MAX_EDGES: usize = 40;
 const MAX_WORD_SYLLABLES: usize = 4;
 
 const BUILTIN_DICTIONARY: &str = include_str!("../../../data/zh-pinyin.tsv");
+/// Wanxiang Pinyin words, converted to Miuni TSV. Kept as a separate embedded
+/// file so its CC BY 4.0 attribution stays distinct from the MIT-licensed base
+/// lexicon.
+const BUNDLED_WANXIANG_DICTIONARY: &str = include_str!("../../../data/zh-wanxiang.tsv");
 
 /// One double-pinyin key layout.
 ///
@@ -481,12 +485,20 @@ fn finish_edges(mut edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
 }
 
 /// Parse the bundled dictionary once and share it between modules.
+///
+/// The MIT/Apache base lexicon is merged with the CC BY 4.0 Wanxiang Pinyin
+/// data. Duplicate code/surface rows keep the higher weight, so Wanxiang's
+/// curated frequencies rank its entries while the base lexicon fills in
+/// characters and readings not present there.
 pub fn builtin_dictionary() -> Arc<Dictionary> {
     static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
     DICTIONARY
         .get_or_init(|| {
             let mut dictionary =
                 Dictionary::parse_tsv(BUILTIN_DICTIONARY).expect("bundled pinyin dictionary");
+            let wanxiang = Dictionary::parse_tsv(BUNDLED_WANXIANG_DICTIONARY)
+                .expect("bundled Wanxiang pinyin dictionary");
+            dictionary.merge(wanxiang);
             dictionary.retain_unified_ideographs();
             Arc::new(dictionary)
         })
@@ -508,6 +520,19 @@ mod tests {
             .into_iter()
             .map(|edge| edge.surface)
             .collect()
+    }
+
+    #[test]
+    fn bundled_wanxiang_words_are_merged_above_the_base_lexicon() {
+        let dictionary = builtin_dictionary();
+        let nihao: Vec<&str> = dictionary
+            .exact("nihao")
+            .iter()
+            .map(|entry| entry.surface.as_str())
+            .collect();
+        assert!(nihao.contains(&"你好"));
+        assert_eq!(nihao.first().copied(), Some("你好"));
+        assert_eq!(dictionary.exact("a")[0].surface, "啊");
     }
 
     #[test]

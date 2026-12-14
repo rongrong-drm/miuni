@@ -188,7 +188,9 @@ fn install_actions(application: &adw::Application) {
     for (name, handler) in [
         (
             "save",
-            Box::new(|window: &MiuniWindow| window.save()) as Box<dyn Fn(&MiuniWindow)>,
+            Box::new(|window: &MiuniWindow| {
+                window.save();
+            }) as Box<dyn Fn(&MiuniWindow)>,
         ),
         ("reload", Box::new(|window: &MiuniWindow| window.reload())),
         (
@@ -225,7 +227,15 @@ fn install_actions(application: &adw::Application) {
     quit.connect_activate(glib::clone!(
         #[weak]
         application,
-        move |_, _| application.quit()
+        move |_, _| {
+            // Route quitting through the window so unsaved changes still get
+            // the save/discard prompt; closing the last window quits.
+            if let Some(window) = active_window(&application) {
+                window.close();
+            } else {
+                application.quit();
+            }
+        }
     ));
     application.add_action(&quit);
 
@@ -270,7 +280,7 @@ fn show_about(window: &MiuniWindow) {
         .developers(vec!["Miuni contributors".to_owned()])
         .copyright("© 2026 Miuni contributors")
         .comments(gettext(
-            "候选字体：MiSans（Xiaomi）与 Noto Sans CJK JP（Google）。字体文件随守护进程内置。",
+            "候选字体：MiSans（Xiaomi）、Noto Sans CJK JP（Google），缺字回退落尘无衬（Lorchin Sans，WTFPL）。字体文件随守护进程内置。",
         ))
         .build();
     about.set_transient_for(Some(window));

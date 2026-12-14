@@ -141,8 +141,12 @@ impl SettingsPage for JapanesePage {
         row::refresh_switch(&imp.katakana_row, &controller, "ja.katakana_on_shift");
         row::refresh_switch(&imp.kyujitai_row, &controller, "ja.kyujitai");
         let dictionary = controller.get_text("ja.dictionary");
-        imp.ja_dictionary_row
-            .set_subtitle(&row::display_path(&dictionary));
+        let subtitle = if dictionary.trim().is_empty() {
+            gettext("内置全量 Mozc 词典")
+        } else {
+            row::display_path(&dictionary)
+        };
+        imp.ja_dictionary_row.set_subtitle(&subtitle);
         imp.clear_ja_dictionary_button
             .set_sensitive(!dictionary.trim().is_empty());
     }

@@ -265,7 +265,7 @@ impl Dictionary {
 
     /// Merge another dictionary, letting its weights replace existing rows.
     ///
-    /// Used for user-imported dictionaries: a Rime/Mozc entry should win over
+    /// Used for user-imported dictionaries: an imported entry should win over
     /// the bundled fallback even when its weight is lower.
     pub fn merge_override(&mut self, other: Dictionary) {
         for (code, entries) in other.by_code {

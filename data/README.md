@@ -3,6 +3,26 @@
 这里只放**可再分发**的词典与规则数据。所有第三方数据都保留原始许可证全文，
 并记录来源、版本和生成方式。运行时不依赖任何现有输入法。
 
+中文、五笔 98 和日文的主词库已经默认编进守护进程，不需要用户先导入：
+
+| 文件 | 内容 | 上游 | 许可证 |
+| --- | --- | --- | --- |
+| `zh-pinyin.tsv` | 拼音单字与常用词基础词库 | pinyin-data / phrase-pinyin-data / jieba | MIT |
+| `zh-wanxiang.tsv` | 万象拼音核心词库（七份词表合并） | [rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) | CC BY 4.0（署名 amzxyz / 万象拼音） |
+| `wubi-shuishan.tsv` | 水杉输入法 98 五笔词库 | [msime-dictionary](https://github.com/metasequoiaime/msime-dictionary) | GPL-3.0 及上游通知（见 `licenses/shuishan-wubi-NOTICE.txt`） |
+| `ja-mozc.tsv` | 日文假名 → 汉字/假名候选 | [Mozc OSS dictionary](https://github.com/google/mozc/tree/master/src/data/dictionary_oss) | BSD-3-Clause + IPAdic/ICOT/Okinawa 通知 |
+
+`zh-wanxiang.tsv`、`wubi-shuishan.tsv` 与 `ja-mozc.tsv` 由
+`tools/build_bundled_dicts.sh` 从固定上游提交下载并转换。Wanxiang 的署名、改动说明
+和 CC BY 4.0 全文在 `licenses/wanxiang-NOTICE.txt`、`licenses/wanxiang-CC-BY-4.0.txt`；
+Shuishan 五笔的上游原文件保存在 `upstream/shuishan-wubi/`，许可与通知在
+`licenses/shuishan-wubi-*.txt`；Mozc 的完整通知在
+`licenses/mozc-dictionary-NOTICE.txt`。
+
+这些第三方数据按各自许可证分发，不改变 Miuni 代码本身的 MIT / Apache-2.0 许可。
+二进制发行包同时携带 `licenses/`、`upstream/shuishan-wubi/`（上游源文件）和
+`build_bundled_dicts.sh`（生成脚本），保留署名、改动说明和许可证全文。
+
 字体目录是例外说明：MiSans 允许嵌入软件使用，但单独再分发字体文件前需要
 确认小米的许可条款；详见 `fonts/README.md`。
 
@@ -13,16 +33,18 @@
 - 两者由 `miuni-ui` 用 `include_bytes!` 编译进守护进程，详见
   [`fonts/README.md`](fonts/README.md) 与 `licenses/`。
 
-词典导入对用户开放：
+内置词库仍可被用户自己的数据覆盖或追加：
 
-- 中文默认 **Rime**（`*.dict.yaml`）。
-- 日文默认 **Mozc**（`dictionary*.txt`）。
-- 也支持 Miuni 通用 TSV。
+- 中文：`zh.pinyin.dictionary` 会合并到内置 MIT + 万象拼音词库之上，同名条目覆盖。
+- 五笔：`zh.wubi.table` 留空时使用内置水杉 98 五笔词库，非空时替换为自定义码表。
+- 日文：`ja.dictionary` 非空时替换内置 Mozc 词库。
+- 各语言都支持 Miuni 通用 TSV；导入器支持 Rime 风格 YAML（`*.dict.yaml`）与
+  Mozc（`dictionary*.txt`）。
 
 ```sh
-# Rime -> 中文
+# Rime 风格词表 -> 中文（用于更新或追加）
 cargo run -p miuni-dict-cli -- import -l zh \
-  -i luna_pinyin.dict.yaml -o data/local/zh-rime.tsv
+  -i zi.dict.yaml -o data/local/zh-wanxiang.tsv
 
 # Mozc -> 日文（目录会按文件名顺序读取）
 cargo run -p miuni-dict-cli -- import -l ja \
@@ -70,6 +92,48 @@ tools/build_pinyin.py --input-dir DIR       # 使用本地副本
 字符判定覆盖全部 11 个区段，但上游 `pinyin-data`/Unihan 尚未给 Unicode 18.0
 新增的扩展 J 提供读音，所以扩展 J 暂时没有拼音条目；有读音数据后重新生成即可，
 模块和范围表不用改。
+
+## 内置万象拼音词库：`zh-wanxiang.tsv`
+
+中文候选默认合并两层词库：
+
+1. `zh-pinyin.tsv`：MIT 许可的单字与高频词基础词库，补齐扩展区读音与基础覆盖；
+2. `zh-wanxiang.tsv`：万象拼音（Wanxiang Pinyin）核心词库，CC BY 4.0。
+
+两层在内存里合并，不写回同一个文件，因此许可证保持独立。重复的
+`code + surface` 保留较高 weight，让万象的词频参与排序，同时基础词库继续兜底
+扩展区和未收录读音。`zh.pinyin.dictionary` 指向的额外词库最后合并并覆盖同名条目。
+
+上游固定为 [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data)
+`wanxiang` 分支 commit `f9aca0d3e2c578fc1d471454d6ff06832f124e55`
+（2026-12-13），使用默认方案 `wanxiang.dict.yaml` 导入的七份词库：
+
+- `dicts/zi.dict.yaml`（字表）
+- `dicts/jichu.dict.yaml`（基础词库）
+- `dicts/cuoyin.dict.yaml`（错音错字）
+- `dicts/duoyin.dict.yaml`（兼容词库）
+- `dicts/diming.dict.yaml`（地名）
+- `dicts/mingren.dict.yaml`（名人）
+- `dicts/yiren.dict.yaml`（艺人）
+
+署名作者 amzxyz，数据源自万象词库（amzxyz/RIME-LMDG），按
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可分发；署名、来源、
+改动说明与许可证全文见 `licenses/wanxiang-NOTICE.txt` 和
+`licenses/wanxiang-CC-BY-4.0.txt`。转换过程：
+
+1. 修正上游 `jichu.dict.yaml` 第 1555279 行一处畸形权重 `10s` → `10`；
+2. 用 `miuni-dict import -l zh` 去掉声调、拼接音节并转成 TSV；
+3. 合并重复的 `code + surface` 取最大 weight，只保留 CJK 统一表意文字。
+
+重新生成：
+
+```sh
+tools/build_bundled_dicts.sh
+```
+
+脚本会构建 `miuni-dict`，下载固定提交的上游文件并重写
+`data/zh-wanxiang.tsv`、`data/wubi-shuishan.tsv`、`data/ja-mozc.tsv` 和
+`data/upstream/shuishan-wubi/`。需要 `curl`、Python 3 和 Rust 工具链。
 
 ## 汉字变体：`zh-hans-hant.tsv`、`ja-shinjitai-kyujitai.tsv`
 
@@ -119,47 +183,61 @@ miuni-dict user rename 工作 新名字
 优先于系统词库；右键“置顶”会写入最高权重。候选框右键删除只会修改个人词库；
 如果同一个词也在系统词库中，则拒绝删除和置顶。
 
-## 日文：Mozc 导入
+## 日文：`ja-mozc.tsv`
 
-推荐源是 [google/mozc](https://github.com/google/mozc) 的
-`src/data/dictionary_oss/dictionary00.txt` 等文件（BSD-3-Clause，保留 IPAdic
-等通知）。格式为：
+日文默认使用内置的 [google/mozc](https://github.com/google/mozc)
+`src/data/dictionary_oss/dictionary00.txt` 到 `dictionary09.txt` 全量数据
+（commit `40437a0731f6b358a5478b74f346e8c121c37342`）。上游格式为：
 
 ```text
 reading<TAB>lid<TAB>rid<TAB>cost<TAB>surface
 かに	1	1	100	蟹
 ```
 
-导入后是 Miuni TSV，`weight = 1_000_000 - cost`，因此 Mozc 中更常用的词权重更高：
+导入后是 Miuni TSV，`weight = 1_000_000 - cost`，因此 Mozc 中更常用的词权重更高。
+当前内置文件约 107 万行、41MB；daemon 首次构建日文模块时解析一次并常驻。
+`ja.dictionary` 留空时使用内置词库，非空时用自己的导入结果替换它：
 
 ```sh
 cargo run -p miuni-dict-cli -- import -l ja \
   -i dictionary_oss/ -o data/local/ja-mozc.tsv
 ```
 
-运行时通过 `ja.dictionary` 指向该文件。词典键是平假名读音，候选是汉字/假名；
-按住 Shift 或 Caps Lock 时不查词典，直接输出片假名。
+词典键是平假名读音，候选是汉字/假名；按住 Shift 或 Caps Lock 时不查词典，
+直接输出片假名。Mozc 本体是 BSD-3-Clause，词典数据另含 IPAdic、ICOT 和
+Okinawa 词典的通知，全文在 `licenses/mozc-*.txt`。
 
-## 五笔：不内置码表
+## 内置水杉 98 五笔词库：`wubi-shuishan.tsv`
 
-新世纪版五笔码表的版权属于王码公司，上游明确“所有权利保留、禁止商用”，
-与 Miuni 的 MIT/Apache-2.0 不兼容，因此仓库**不附带**任何五笔码表。
+五笔默认（`zh.wubi.version = "98"`、`zh.wubi.table = ""`）使用内置的水杉输入法
+98 版五笔词库。上游固定为
+[metasequoiaime/msime-dictionary](https://github.com/metasequoiaime/msime-dictionary)
+commit `864af0c905534cedc4643e21c9f7f69c085d0499`，使用其中三份文件：
 
-引擎和数据格式已经实现，加载任意符合下面格式的码表即可：
+- `sources/wubi/wubi98.txt`：来自
+  [yanhuacuo/98wubi-tables](https://github.com/yanhuacuo/98wubi-tables) commit
+  `6b8b6fb9d3c34e0d5e3b17211e1f1c100e7eb697` 的
+  `98五笔含词表-【单义】.txt`（UTF-16LE 带 BOM、无权重），Unlicense；
+- `sources/wubi/wubi98-fcitx.txt`：来自
+  [fcitx/fcitx5-table-extra](https://github.com/fcitx/fcitx5-table-extra) commit
+  `dbc7154a7f0b9fc04313160ae8066ed4d8cbc446` 的 `tables/wubi98.txt`，
+  GPL-3.0-or-later；
+- `sources/wubi/wubi98-supplement.txt`：水杉生成的 98 五笔词组表，按其文件头
+  列出的上游项目（rime-ice、98 五笔表、Fcitx5 table-extra、jidian 86、区划表、
+  人工词条等）以 GPL-3.0 与 Apache-2.0 / Unlicense / WTFPL 等许可组合；完整
+  来源和通知见 `licenses/shuishan-wubi-NOTICE.txt`。
 
-```sh
-tools/import_wubi06.py --output data/local/wubi-new-century.tsv
-cargo run -p miuni-daemon -- --zh-scheme wubi \
-  --wubi-table data/local/wubi-new-century.tsv
-```
+转换由 `tools/import_shuishan_wubi.py` 完成，复现水杉构建器的 98 版表结构：
+`wubi98.txt` 按文件顺序保留同码先后并给 10 的倍数权重；`wubi98-fcitx.txt` 中
+主表没有的 `(code, surface)` 以权重 1 追加；最后并入
+`wubi98-supplement.txt` 的词组；所有候选过滤为 CJK 基本区汉字，重复的
+`code + surface` 取最大 weight。合并结果写入 `data/wubi-shuishan.tsv`
+（约 74.4 万行、14MB）。未修改的三份上游文件保存在
+`data/upstream/shuishan-wubi/`，许可证与通知在
+`licenses/shuishan-wubi-GPL-3.0.txt`、`licenses/shuishan-wubi-APACHE-2.0.txt`、
+`licenses/shuishan-wubi-UNLICENSE.txt`、`licenses/shuishan-wubi-NOTICE.txt`。
 
-`import_wubi06.py` 从 [CNMan/UnicodeCJK-WuBi06](https://github.com/CNMan/UnicodeCJK-WuBi06)
-导入单字全码，覆盖 Unicode 18.0 的全部 CJK 统一表意文字区段。该脚本只是
-下载/转换工具，是否使用请自行确认上游许可；商用需要向王码公司取得授权。
-`data/local/` 已被 `.gitignore` 忽略。脚本会用 `data/zh-pinyin.tsv` 的频率给
-码表排序，让常用字排在生僻字前面。
-
-如果你有自有的、许可清晰的码表，直接写成同样的 TSV 即可：
+`zh.wubi.table` 非空时替换内置词库。自定义码表直接写成同样的 TSV 即可：
 
 ```text
 code<TAB>surface<TAB>weight
@@ -171,7 +249,10 @@ sgh	丁	1
 
 候选字体已经内置，不再依赖系统查找：
 
-- `fonts/MiSans-Medium.ttf`：中文（也是其他文字的兜底）
+- `fonts/MiSans-Medium.ttf`：中文主字体（也是其他文字的兜底）
+- `fonts/LorchinSansP0_merge_glyphs.ttf`、`fonts/LorchinSansP2_merge_glyphs.ttf`：
+  落尘无衬（Lorchin Sans）P0/P2，MiSans/Noto 缺字时的内置回退字体，覆盖
+  CJK 扩展 A–J 等全部 Unicode 汉字区段（WTFPL）
 - `fonts/NotoSansCJKjp-Regular.otf`：日文（Noto Sans CJK JP 单字面）
 
 `miuni-ui` 用 `include_bytes!` 把它们编进守护进程。覆盖顺序：

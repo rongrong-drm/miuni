@@ -59,16 +59,16 @@ traditional = false
 double_pinyin = false
 # Currently only "ziranma"; new schemes plug into DoublePinyinScheme.
 double_pinyin_scheme = "ziranma"
-# Extra TSV dictionary merged over the bundled one. Import Rime with
-# `miuni-dict import -l zh -i luna_pinyin.dict.yaml -o ...` (Rime is the
-# default Chinese source).
+# Extra TSV dictionary merged over the bundled MIT + Wanxiang Pinyin lexicon.
+# Empty uses the bundled lexicon; import another dictionary with
+# `miuni-dict import -l zh -i ... -o ...`.
 dictionary = ""
 
 [zh.wubi]
-# Currently only "new-century".
-version = "new-century"
-# TSV code table. Not bundled. Import Rime wubi or a New Century table with
-# `miuni-dict import -l zh -f generic-tsv ...` / tools/import_wubi06.py.
+# Currently only "98".
+version = "98"
+# TSV code table. Empty uses the bundled Shuishan Wubi 98 dictionary;
+# a non-empty path replaces it with your own table.
 table = ""
 
 [ja]
@@ -76,9 +76,8 @@ table = ""
 katakana_on_shift = true
 # Convert kanji candidate surfaces to kyūjitai (旧字体), e.g. 広 -> 廣.
 kyujitai = false
-# Mozc-imported TSV (kana reading -> kanji/kana). Import with
-# `miuni-dict import -l ja -i dictionary00.txt -o ...` (Mozc is the default
-# Japanese source). Empty keeps kana-only output.
+# Mozc TSV (kana reading -> kanji/kana). Empty uses the bundled full Mozc
+# dictionary; set a path to replace it with your own import.
 dictionary = ""
 
 [ja.romaji]
@@ -114,14 +113,18 @@ font = ""
 japanese_font = ""
 
 [popup]
+# auto follows the desktop appearance; light/dark force the Material 3 palette.
+theme = "auto"
 char_width = 12
 line_height = 22
 max_width = 640
 padding = 8
-background = "0xff20242c"
-border = "0xff3a404b"
-selected = "0xff3b82f6"
-text = "0xfff3f4f6"
+corner_radius = 16
+# Colour overrides: 0x00000000 follows the Material 3 theme.
+background = "0x00000000"
+border = "0x00000000"
+selected = "0x00000000"
+text = "0x00000000"
 
 [debug]
 verbose = false

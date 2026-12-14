@@ -4,9 +4,11 @@
 The upstream table (CNMan/UnicodeCJK-WuBi06) covers every CJK Unified
 Ideograph block, including extensions, which is exactly the character set
 Miuni targets. Its copyright notice says all rights belong to 王码公司 and
-forbids commercial use, so Miuni does not bundle it. This script is an
-opt-in convenience for personal use only; you are responsible for complying
-with the upstream terms.
+forbids commercial use, so Miuni does not use it for its bundled dictionary;
+Miuni now bundles Shuishan's Wubi 98 table instead (see data/README.md). This
+script remains an opt-in convenience for personal use only if you want a
+separate New Century table; you are responsible for complying with the
+upstream terms.
 
 Usage:
     tools/import_wubi06.py [--output data/local/wubi-new-century.tsv]
@@ -142,7 +144,8 @@ def main() -> int:
     with output.open("w", encoding="utf-8") as file:
         file.write(
             "# New Century wubi table imported from CNMan/UnicodeCJK-WuBi06.\n"
-            "# Copyright belongs to 王码公司; personal use only, not bundled with Miuni.\n"
+            "# Copyright belongs to 王码公司; personal use only. Miuni's bundled table\n"
+            "# comes from Shuishan's Wubi 98 dictionary instead.\n"
             "# code<TAB>surface<TAB>weight\n"
         )
         for (code, surface), weight in sorted(
