@@ -32,7 +32,7 @@ jobs:
       - name: Install GTK4 / libadwaita / Blueprint
         run: |
           dnf install -y \
-            gcc gcc-c++ make pkgconf-pkg-config gettext git curl tar gzip \
+            gcc gcc-c++ make pkgconf-pkg-config gettext git curl tar gzip diffutils \
             gtk4-devel libadwaita-devel blueprint-compiler \
             glib2-devel desktop-file-utils appstream
       - uses: actions/checkout@v4
@@ -49,8 +49,13 @@ jobs:
         run: cargo build --release -p miuni-settings
       - name: Blueprint fallback is up to date
         run: |
+          # Compare the checked-in files with freshly generated ones. Done with
+          # plain `diff` because git cannot discover the work tree inside the
+          # container, which made the old `git diff --exit-code` fail with 129.
+          before=$(mktemp -d)
+          cp -a apps/miuni-settings/resources/ui-prebuilt/. "$before/"
           ./tools/regenerate-settings-ui.sh
-          git diff --exit-code apps/miuni-settings/resources/ui-prebuilt
+          diff -ru "$before" apps/miuni-settings/resources/ui-prebuilt
       - name: Zero X11 dependency check
         run: |
           if cargo tree -p miuni-settings | grep -iE 'x11rb|xcb|xkeysym|gdk4-x11|gdk4_x11'; then
@@ -77,6 +82,10 @@ jobs:
         with:
           components: miri
       - name: Miri core tests
+        # The core tests read the clock and use temp dirs; Miri's default
+        # isolation refuses both, so isolation has to be off for them.
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
         run: cargo miri test -p miuni-settings-core
 
   valgrind:
