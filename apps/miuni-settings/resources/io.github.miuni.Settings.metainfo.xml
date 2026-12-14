@@ -11,7 +11,7 @@
     <p>Miuni 设置用于编辑 Miuni 输入法的配置、个人词库与候选窗口外观。界面针对 Wayland 与 niri 的平铺窗口设计，不做 X11 回退。</p>
   </description>
   <launchable type="desktop-id">io.github.miuni.Settings.desktop</launchable>
-  <url type="homepage">https://github.com/miuni</url>
+  <url type="homepage">https://github.com/rongrong-drm/miuni</url>
   <provides>
     <binary>miuni-settings</binary>
   </provides>

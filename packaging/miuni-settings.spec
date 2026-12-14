@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        Miuni input method settings (GTK4 / libadwaita, Wayland only)
 
 License:        MIT OR Apache-2.0
-URL:            https://github.com/miuni/miuni
+URL:            https://github.com/rongrong-drm/miuni
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  rust cargo

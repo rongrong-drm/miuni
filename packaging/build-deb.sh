@@ -45,7 +45,7 @@ Installed-Size: $size
 Depends: libgtk-4-1, libadwaita-1-0, libglib2.0-0
 Section: utils
 Priority: optional
-Homepage: https://github.com/miuni
+Homepage: https://github.com/rongrong-drm/miuni
 Description: Miuni input method settings
  GTK4 + libadwaita settings window for the Miuni input method.
  Wayland only; no X11 or XWayland fallback.
