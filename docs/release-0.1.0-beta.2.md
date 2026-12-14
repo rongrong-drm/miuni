@@ -44,12 +44,15 @@
 
 | 格式 | x86_64 | ARM64（未经测试） |
 | --- | --- | --- |
-| Debian / Ubuntu | `miuni_0.1.0~beta.2_amd64.deb` | `miuni_0.1.0~beta.2_arm64-untested.deb` |
-| Fedora / RPM | `miuni-0.1.0~beta.2-1.x86_64.rpm` | `miuni-0.1.0~beta.2-1.aarch64-untested.rpm` |
+| Debian / Ubuntu | `miuni_0.1.0-beta.2_amd64.deb` | `miuni_0.1.0-beta.2_arm64-untested.deb` |
+| Fedora / RPM | `miuni-0.1.0-beta.2-1.x86_64.rpm` | `miuni-0.1.0-beta.2-1.aarch64-untested.rpm` |
 | Arch Linux | `miuni-0.1.0-beta.2-x86_64.pkg.tar.zst` | `miuni-0.1.0-beta.2-aarch64-untested.pkg.tar.zst` |
 | Alpine | `miuni-0.1.0_beta2-x86_64.apk` | `miuni-0.1.0_beta2-aarch64-untested.apk` |
 | AppImage | `Miuni-0.1.0-beta.2-x86_64.AppImage` | `Miuni-0.1.0-beta.2-aarch64-untested.AppImage` |
 | Flatpak（仅设置前端） | `Miuni-Settings-0.1.0-beta.2-x86_64.flatpak` | 未提供 |
+
+> 发布文件使用 `-beta.2` 命名；deb/rpm 包内记录的版本仍是
+> `0.1.0~beta.2`（Debian/RPM 的预发布写法）。
 
 说明：
 
@@ -64,10 +67,10 @@
 
 ```sh
 # Debian / Ubuntu
-sudo dpkg -i miuni_0.1.0~beta.2_amd64.deb
+sudo dpkg -i miuni_0.1.0-beta.2_amd64.deb
 
 # Fedora / RPM
-sudo rpm -i miuni-0.1.0~beta.2-1.x86_64.rpm
+sudo rpm -i miuni-0.1.0-beta.2-1.x86_64.rpm
 
 # Arch Linux
 sudo pacman -U miuni-0.1.0-beta.2-x86_64.pkg.tar.zst
