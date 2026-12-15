@@ -4,6 +4,16 @@ using Adw 1;
 translation-domain "miuni-settings";
 
 template $MiuniOverviewPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup power_group {
+    title: _("输入法开关");
+    description: _("启用后立即启动 miuni-daemon，并在登录时自动启动；关闭后停止守护进程。");
+
+    Adw.SwitchRow power_switch {
+      title: _("启用 Miuni 输入法");
+      subtitle: _("正在检测守护进程状态…");
+    }
+  }
+
   Adw.PreferencesGroup status_group {
     title: _("运行状态");
 

@@ -1,31 +1,35 @@
 # Miuni 配置项
 
-由 `miuni-config` 生成（schema v5）。路径即配置文件与前端使用的键。
+由 `miuni-config` 生成（schema v6）。路径即配置文件与前端使用的键。
+
+## profiles
+
+| 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `profiles.bindings` | string[] | `ctrl+space=cycle` | 已生效 | 否 | 模式 1/2/3 切换按键，格式 trigger=action，默认 Ctrl+Space 循环切换 |
+| `profiles.1.kind` | enum(1+1|1+1+1|2+1|mixed) | `1+1+1` | 已生效 | 否 | 模式 1 类型：1+1 双语言混合、1+1+1 三单语言槽位、2+1 双语言混合+单语言、mixed 三语言加权混合 |
+| `profiles.1.languages` | string[] | `zh:1.0,ja:0.8,en:1.2` | 已生效 | 否 | 模式 1 的语言与权重（language[:weight]） |
+| `profiles.2.kind` | enum(1+1|1+1+1|2+1|mixed) | `2+1` | 已生效 | 否 | 模式 2 类型：1+1、1+1+1、2+1 或 mixed |
+| `profiles.2.languages` | string[] | `zh:1.0,en:1.2,ja:0.8` | 已生效 | 否 | 模式 2 的语言与权重（language[:weight]） |
+| `profiles.3.kind` | enum(1+1|1+1+1|2+1|mixed) | `mixed` | 已生效 | 否 | 模式 3 类型：1+1、1+1+1、2+1 或 mixed |
+| `profiles.3.languages` | string[] | `zh:1.0,ja:0.8,en:1.2` | 已生效 | 否 | 模式 3 的语言与权重（language[:weight]） |
 
 ## slots
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `slots.languages` | string[] | `zh,ja,en` | 已生效 | 是 | 三个独立槽位的语言，按轮换顺序；允许重复 |
-| `slots.bindings` | string[] | `shift-tap=cycle` | 已生效 | 否 | 切换按键，格式 trigger=action，例如 ctrl+space=toggle:0,2 |
+| `slots.bindings` | string[] | `shift-tap=cycle` | 已生效 | 否 | 模式内部槽位切换按键，格式 trigger=action，例如 shift-tap=cycle、ctrl+space=toggle:0,2 |
 | `slots.shift_tap` | enum(forward|swallow) | `forward` | 已生效 | 否 | Shift 单击处理：forward 立即转发；swallow 完全吞掉但组合键有延迟 |
-
-## assembly
-
-| 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
-| --- | --- | --- | --- | --- | --- |
-| `assembly.mode` | enum(slots|mixed) | `slots` | 已生效 | 是 | slots 为 1+1+1 单语言槽位；mixed 为加权混合拼装 |
-| `assembly.members` | string[] | `zh:1.0,ja:0.8,en:1.2` | 已生效 | 是 | mixed 模式的语言与权重，格式 language[:weight]，最多 3 种 |
 
 ## modes
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `modes.u.enabled` | bool | `true` | 已生效 | 是 | 启用 U 模式（Unicode 码位输入） |
-| `modes.u.trigger` | string | `ctrl+u` | 已生效 | 是 | U 模式触发键，例如 ctrl+u、alt+u 或单独的 u |
+| `modes.u.trigger` | string | `enter+u` | 已生效 | 是 | U 模式触发键，例如 enter+u、ctrl+u、alt+u 或单独的 u |
 | `modes.u.cjk_only` | bool | `true` | 已生效 | 是 | U 模式只接受 CJK 统一表意文字，拒绝其他 Unicode 字符 |
 | `modes.v.enabled` | bool | `true` | 已生效 | 是 | 启用 V 模式（数字/日期/时间/符号转换） |
-| `modes.v.trigger` | string | `ctrl+v` | 已生效 | 是 | V 模式触发键，例如 ctrl+v、alt+v 或单独的 v |
+| `modes.v.trigger` | string | `enter+v` | 已生效 | 是 | V 模式触发键，例如 enter+v、ctrl+v、alt+v 或单独的 v |
 | `modes.v.symbols` | bool | `true` | 已生效 | 是 | V 模式输入单个数字 1–9 时显示符号组 |
 
 ## zh
@@ -36,9 +40,9 @@
 | `zh.traditional` | bool | `false` | 已生效 | 否 | 把中文候选转换成繁体中文（词语级优先，单字回退） |
 | `zh.pinyin.double_pinyin` | bool | `false` | 已生效 | 是 | 双拼开关；关闭时为全拼 |
 | `zh.pinyin.double_pinyin_scheme` | enum(ziranma) | `ziranma` | 已生效 | 是 | 双拼方案；当前只实现自然码 |
-| `zh.pinyin.dictionary` | string | `` | 已生效 | 是 | 额外的拼音 TSV 词库路径；留空使用内置 MIT + 万象拼音词库，同名条目覆盖内置词库 |
+| `zh.pinyin.dictionary` | string | `` | 已生效 | 是 | 额外的拼音 TSV 词库路径；留空使用随应用安装的 MIT + 万象拼音词库，同名条目覆盖默认词库 |
 | `zh.wubi.version` | enum(98) | `98` | 已生效 | 是 | 五笔版本；当前实现 98 版 |
-| `zh.wubi.table` | string | `` | 已生效 | 是 | 五笔 98 TSV 码表路径；留空使用内置水杉输入法 98 五笔词库 |
+| `zh.wubi.table` | string | `` | 已生效 | 是 | 五笔 98 TSV 码表路径；留空使用随应用安装的水杉输入法 98 五笔词库 |
 
 ## ja
 
@@ -47,7 +51,7 @@
 | `ja.romaji.standard` | enum(hepburn|kunrei|nihon) | `hepburn` | 已生效 | 是 | 罗马字标准；输入同时兼容平文式、训令式、日本式拼写 |
 | `ja.katakana_on_shift` | bool | `true` | 已生效 | 是 | 大写锁定或按住 Shift 时输出全角片假名 |
 | `ja.kyujitai` | bool | `false` | 已生效 | 否 | 把日文汉字候选转换成旧字体（kyūjitai），例如 広 → 廣 |
-| `ja.dictionary` | string | `` | 已生效 | 是 | Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用内置全量 Mozc 词库 |
+| `ja.dictionary` | string | `` | 已生效 | 是 | Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用随应用安装的全量 Mozc 词库 |
 
 ## user_dict
 
@@ -72,9 +76,9 @@
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `candidates.page_size` | int 1..10 | `5` | 预留 | 否 | 候选窗口每页显示数量 |
-| `candidates.font` | string | `` | 已生效 | 是 | 中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium，缺字回退到内置落尘无衬 |
-| `candidates.japanese_font` | string | `` | 已生效 | 是 | 日文字体路径；留空使用内置 Noto Sans CJK JP，缺字回退到内置落尘无衬 |
+| `candidates.page_size` | int 1..10 | `5` | 已生效 | 否 | 候选窗口每页显示数量 |
+| `candidates.font` | string | `` | 已生效 | 是 | 中文字体路径（也是其他文字的兜底）；留空使用随应用安装的 MiSans Medium，缺字回退到落尘无衬 |
+| `candidates.japanese_font` | string | `` | 已生效 | 是 | 日文字体路径；留空使用随应用安装的 Noto Sans CJK JP，缺字回退到落尘无衬 |
 
 ## popup
 
@@ -111,33 +115,43 @@
 优先级：内置默认值 < 配置文件 < 命令行。
 
 ```toml
-schema_version = 5
+schema_version = 6
 
 [slots]
-languages = ["zh", "ja", "en"]
 bindings = ["shift-tap=cycle"]
 shift_tap = "forward"
 
-[assembly]
-mode = "mixed"
-members = ["zh:1.0", "ja:0.8", "en:1.2"]
+[profiles]
+bindings = ["ctrl+space=cycle"]
+
+[profiles.1]
+kind = "1+1+1"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
+
+[profiles.2]
+kind = "2+1"
+languages = ["zh:1.0", "en:1.2", "ja:0.8"]
+
+[profiles.3]
+kind = "mixed"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
 
 [modes.u]
 enabled = true
-trigger = "ctrl+u"
+trigger = "enter+u"
 cjk_only = true
 
 [modes.v]
 enabled = true
-trigger = "ctrl+v"
+trigger = "enter+v"
 symbols = true
 
 [reload]
 enabled = true
 
 [candidates]
-font = ""               # 留空 = 内置 MiSans Medium（缺字回退落尘无衬）
-japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP（缺字回退落尘无衬）
+font = ""               # 留空 = 随应用安装的 MiSans Medium（缺字回退落尘无衬）
+japanese_font = ""      # 留空 = 随应用安装的 Noto Sans CJK JP（缺字回退落尘无衬）
 
 [zh]
 schemes = ["pinyin"]
@@ -146,18 +160,18 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-# 留空 = 内置 MIT + 万象拼音词库；非空时合并覆盖
+# 留空 = 随应用安装的 MIT + 万象拼音词库；非空时合并覆盖
 dictionary = ""
 
 [zh.wubi]
 version = "98"
-# 留空 = 内置水杉输入法 98 五笔词库；非空时替换
+# 留空 = 随应用安装的水杉输入法 98 五笔词库；非空时替换
 table = "~/miuni/wubi-98.tsv"
 
 [ja]
 katakana_on_shift = true
 kyujitai = true
-# 留空 = 内置全量 Mozc 词库；非空时替换
+# 留空 = 随应用安装的全量 Mozc 词库；非空时替换
 dictionary = ""
 
 [ja.romaji]
@@ -177,8 +191,8 @@ selected = "0xff3b82f6"
 
 ## 触发布局
 
-`slots.bindings` 使用 `trigger=action`：
+`profiles.bindings` 和 `slots.bindings` 都使用 `trigger=action`：
 
 - trigger: `shift-tap`，或 `ctrl+space` / `alt+1` 这类精确修饰键和弦
 - action: `cycle`、`toggle:N,M`、`activate:N`
-- `assembly.mode = "mixed"` 时槽位绑定被忽略。
+- `profiles.bindings` 默认 `ctrl+space=cycle`，在模式 1/2/3 之间切换；`slots.bindings` 负责 1+1+1 / 2+1 模式内部的槽位切换，1+1 与 mixed 模式下忽略。

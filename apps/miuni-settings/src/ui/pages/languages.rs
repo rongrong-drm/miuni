@@ -1,4 +1,4 @@
-//! Languages: slots, assembly and switch bindings.
+//! Languages: three customizable input modes, internal slots and switch bindings.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,7 +13,12 @@ use crate::ui::labels;
 use crate::ui::page::SettingsPage;
 use crate::ui::row;
 
-const LANGUAGES: &[&str] = &["zh", "ja", "en", "ko"];
+const PROFILE_KIND_PATHS: [&str; 3] = ["profiles.1.kind", "profiles.2.kind", "profiles.3.kind"];
+const PROFILE_LANGUAGE_PATHS: [&str; 3] = [
+    "profiles.1.languages",
+    "profiles.2.languages",
+    "profiles.3.languages",
+];
 
 mod imp {
     use super::*;
@@ -22,22 +27,29 @@ mod imp {
     #[template(resource = "/io/github/miuni/Settings/ui/languages.ui")]
     pub struct LanguagesPage {
         #[template_child]
-        pub slot_0: TemplateChild<adw::ComboRow>,
+        pub profile_1_kind: TemplateChild<adw::ComboRow>,
         #[template_child]
-        pub slot_1: TemplateChild<adw::ComboRow>,
+        pub profile_1_languages: TemplateChild<adw::EntryRow>,
         #[template_child]
-        pub slot_2: TemplateChild<adw::ComboRow>,
+        pub profile_2_kind: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub profile_2_languages: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub profile_3_kind: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub profile_3_languages: TemplateChild<adw::EntryRow>,
         #[template_child]
         pub shift_tap_row: TemplateChild<adw::ComboRow>,
         #[template_child]
-        pub assembly_mode_row: TemplateChild<adw::ComboRow>,
+        pub mode_bindings_row: TemplateChild<adw::ExpanderRow>,
         #[template_child]
-        pub members_row: TemplateChild<adw::EntryRow>,
+        pub add_mode_binding_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub bindings_row: TemplateChild<adw::ExpanderRow>,
         #[template_child]
         pub add_binding_button: TemplateChild<gtk::Button>,
         pub controller: RefCell<Option<SettingsController>>,
+        pub mode_binding_rows: RefCell<Vec<adw::ActionRow>>,
         pub binding_rows: RefCell<Vec<adw::ActionRow>>,
     }
 
@@ -68,6 +80,23 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
+fn profile_kind_options() -> Vec<(&'static str, String)> {
+    vec![
+        ("1+1", labels::assembly_mode_name("1+1")),
+        ("1+1+1", labels::assembly_mode_name("1+1+1")),
+        ("2+1", labels::assembly_mode_name("2+1")),
+        ("mixed", labels::assembly_mode_name("mixed")),
+    ]
+}
+
+fn parse_list(text: &str) -> Vec<String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 impl LanguagesPage {
     pub fn new(context: &Rc<AppContext>) -> Self {
         let page: Self = glib::Object::builder().build();
@@ -86,39 +115,68 @@ impl LanguagesPage {
     fn setup(&self, context: &Rc<AppContext>) {
         let controller = context.controller.clone();
         self.imp().controller.replace(Some(controller.clone()));
+        let imp = self.imp();
 
-        for (index, row) in [&self.imp().slot_0, &self.imp().slot_1, &self.imp().slot_2]
-            .into_iter()
-            .enumerate()
-        {
-            let names: Vec<String> = LANGUAGES
-                .iter()
-                .map(|code| labels::language_name(code))
-                .collect();
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            row.set_model(Some(&gtk::StringList::new(&names)));
-            row.set_subtitle(&format!("{} {}", gettext("槽位"), index + 1));
-            row.connect_selected_notify(glib::clone!(
+        let profile_rows = [
+            (&imp.profile_1_kind, &imp.profile_1_languages),
+            (&imp.profile_2_kind, &imp.profile_2_languages),
+            (&imp.profile_3_kind, &imp.profile_3_languages),
+        ];
+        for (index, (kind_row, languages_row)) in profile_rows.into_iter().enumerate() {
+            let kind_path = PROFILE_KIND_PATHS[index];
+            let languages_path = PROFILE_LANGUAGE_PATHS[index];
+            labels::apply_row(&**kind_row, kind_path);
+            let options = profile_kind_options();
+            let option_labels: Vec<&str> =
+                options.iter().map(|(_, label)| label.as_str()).collect();
+            kind_row.set_model(Some(&gtk::StringList::new(&option_labels)));
+            refresh_profile_kind(kind_row, &controller, kind_path, &options);
+            kind_row.connect_selected_notify(glib::clone!(
                 #[weak]
                 controller,
                 move |row| {
-                    let mut slots = controller.get_list("slots.languages");
-                    if slots.len() != 3 {
+                    let value = options
+                        .get(row.selected() as usize)
+                        .map(|(value, _)| *value)
+                        .unwrap_or("mixed");
+                    if controller.get_text(kind_path) == value {
                         return;
                     }
-                    let selected = row.selected() as usize;
-                    if let Some(code) = LANGUAGES.get(selected) {
-                        if slots.get(index).map(String::as_str) != Some(*code) {
-                            slots[index] = (*code).to_owned();
-                            controller.set_list("slots.languages", slots);
+                    let _ = controller.set_text(kind_path, value);
+                    let mut languages = controller.get_list(languages_path);
+                    let target = match value {
+                        "1+1" => Some(2),
+                        "1+1+1" | "2+1" => Some(3),
+                        _ => None,
+                    };
+                    if let Some(target) = target {
+                        while languages.len() < target {
+                            let next = languages.last().cloned().unwrap_or_else(|| "en".to_owned());
+                            languages.push(next);
                         }
+                        languages.truncate(target);
+                    }
+                    if controller.get_list(languages_path) != languages {
+                        let _ = controller.set_list(languages_path, languages);
+                    }
+                }
+            ));
+            labels::apply_row(&**languages_row, languages_path);
+            refresh_profile_languages(languages_row, &controller, languages_path);
+            languages_row.connect_apply(glib::clone!(
+                #[weak]
+                controller,
+                move |row| {
+                    let languages = parse_list(&row.text());
+                    if controller.get_list(languages_path) != languages {
+                        controller.set_list(languages_path, languages);
                     }
                 }
             ));
         }
 
         row::bind_combo(
-            &self.imp().shift_tap_row,
+            &imp.shift_tap_row,
             &controller,
             "slots.shift_tap",
             vec![
@@ -126,55 +184,40 @@ impl LanguagesPage {
                 ("swallow", labels::shift_tap_name("swallow")),
             ],
         );
-        row::bind_combo(
-            &self.imp().assembly_mode_row,
-            &controller,
-            "assembly.mode",
-            vec![
-                ("slots", labels::assembly_mode_name("slots")),
-                ("mixed", labels::assembly_mode_name("mixed")),
-            ],
-        );
 
-        labels::apply_row(&*self.imp().members_row, "assembly.members");
-        self.imp().members_row.connect_apply(glib::clone!(
-            #[weak]
-            controller,
+        imp.add_mode_binding_button.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |row| {
-                let members: Vec<String> = row
-                    .text()
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|part| !part.is_empty())
-                    .map(str::to_owned)
-                    .collect();
-                if controller.get_list("assembly.members") != members {
-                    controller.set_list("assembly.members", members);
-                    page.refresh();
-                }
-            }
+            move |_| page.add_binding(
+                "profiles.bindings",
+                &gettext("添加模式切换绑定"),
+                &gettext("格式为 trigger=action，例如 ctrl+space=cycle。")
+            )
         ));
-
-        self.imp().add_binding_button.connect_clicked(glib::clone!(
+        imp.add_binding_button.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_| page.add_binding()
+            move |_| page.add_binding(
+                "slots.bindings",
+                &gettext("添加槽位切换绑定"),
+                &gettext("格式为 trigger=action，例如 shift-tap=cycle。")
+            )
         ));
 
-        self.reload_bindings();
         self.refresh();
     }
 
-    fn reload_bindings(&self) {
-        let imp = self.imp();
-        for row in imp.binding_rows.borrow_mut().drain(..) {
-            imp.bindings_row.remove(&row);
+    fn reload_binding_list(
+        &self,
+        path: &'static str,
+        expander: &adw::ExpanderRow,
+        row_store: &RefCell<Vec<adw::ActionRow>>,
+    ) {
+        for row in row_store.borrow_mut().drain(..) {
+            expander.remove(&row);
         }
-        let bindings = self.controller().get_list("slots.bindings");
-        imp.bindings_row
-            .set_subtitle(&format!("{} {}", bindings.len(), gettext("条绑定")));
+        let bindings = self.controller().get_list(path);
+        expander.set_subtitle(&format!("{} {}", bindings.len(), gettext("条绑定")));
         for binding in bindings {
             let row = adw::ActionRow::builder()
                 .title(&binding)
@@ -190,39 +233,37 @@ impl LanguagesPage {
             delete.connect_clicked(glib::clone!(
                 #[weak(rename_to = page)]
                 self,
-                move |_| page.delete_binding(&binding)
+                move |_| page.delete_binding(path, &binding)
             ));
             row.add_suffix(&delete);
-            imp.bindings_row.add_row(&row);
-            imp.binding_rows.borrow_mut().push(row);
+            expander.add_row(&row);
+            row_store.borrow_mut().push(row);
         }
     }
 
-    fn delete_binding(&self, binding: &str) {
+    fn delete_binding(&self, path: &'static str, binding: &str) {
         let controller = self.controller();
-        let mut bindings = controller.get_list("slots.bindings");
+        let mut bindings = controller.get_list(path);
         bindings.retain(|item| item != binding);
         if bindings.is_empty() {
             controller.toast(gettext("至少保留一条切换绑定"), false);
             return;
         }
-        if controller.set_list("slots.bindings", bindings) {
+        if controller.set_list(path, bindings) {
             self.reload_bindings();
             self.controller()
                 .toast(format!("{} {}", gettext("已删除"), binding), true);
         }
     }
 
-    fn add_binding(&self) {
+    fn add_binding(&self, path: &'static str, heading: &str, body: &str) {
         let entry = gtk::Entry::builder()
-            .placeholder_text(gettext("例如 ctrl+space=toggle:0,2"))
+            .placeholder_text("shift-tap=cycle")
             .activates_default(true)
             .build();
         let dialog = adw::AlertDialog::builder()
-            .heading(gettext("添加切换绑定"))
-            .body(gettext(
-                "格式为 trigger=action。shift-tap=cycle 可单独使用。",
-            ))
+            .heading(heading)
+            .body(body)
             .extra_child(&entry)
             .build();
         dialog.add_response("cancel", &gettext("取消"));
@@ -245,13 +286,13 @@ impl LanguagesPage {
                         return;
                     }
                     let controller = page.controller();
-                    let mut bindings = controller.get_list("slots.bindings");
+                    let mut bindings = controller.get_list(path);
                     if bindings.iter().any(|item| item == text) {
                         controller.toast(gettext("这条绑定已经存在"), false);
                         return;
                     }
                     bindings.push(text.to_owned());
-                    if controller.set_list("slots.bindings", bindings) {
+                    if controller.set_list(path, bindings) {
                         page.reload_bindings();
                         controller.toast(gettext("已添加绑定"), false);
                     }
@@ -260,24 +301,57 @@ impl LanguagesPage {
         );
         dialog.present(Some(self));
     }
+
+    fn reload_bindings(&self) {
+        let imp = self.imp();
+        self.reload_binding_list(
+            "profiles.bindings",
+            &imp.mode_bindings_row,
+            &imp.mode_binding_rows,
+        );
+        self.reload_binding_list("slots.bindings", &imp.bindings_row, &imp.binding_rows);
+    }
+}
+
+fn refresh_profile_languages(row: &adw::EntryRow, controller: &SettingsController, path: &str) {
+    let text = controller.get_list(path).join(", ");
+    if row.text() != text {
+        row.set_text(&text);
+    }
+}
+
+fn refresh_profile_kind(
+    row: &adw::ComboRow,
+    controller: &SettingsController,
+    path: &str,
+    options: &[(&'static str, String)],
+) {
+    let current = controller.get_text(path);
+    let index = options
+        .iter()
+        .position(|(value, _)| *value == current)
+        .unwrap_or(0) as u32;
+    if row.selected() != index {
+        row.set_selected(index);
+    }
 }
 
 impl SettingsPage for LanguagesPage {
     fn refresh(&self) {
         let controller = self.controller();
-        let slots = controller.get_list("slots.languages");
-        let rows = [&self.imp().slot_0, &self.imp().slot_1, &self.imp().slot_2];
-        for (index, row) in rows.into_iter().enumerate() {
-            let position = slots
-                .get(index)
-                .and_then(|code| LANGUAGES.iter().position(|item| item == code))
-                .unwrap_or(0) as u32;
-            if row.selected() != position {
-                row.set_selected(position);
-            }
+        let imp = self.imp();
+        let profile_rows = [
+            (&imp.profile_1_kind, &imp.profile_1_languages),
+            (&imp.profile_2_kind, &imp.profile_2_languages),
+            (&imp.profile_3_kind, &imp.profile_3_languages),
+        ];
+        for (index, (kind_row, languages_row)) in profile_rows.into_iter().enumerate() {
+            let options = profile_kind_options();
+            refresh_profile_kind(kind_row, &controller, PROFILE_KIND_PATHS[index], &options);
+            refresh_profile_languages(languages_row, &controller, PROFILE_LANGUAGE_PATHS[index]);
         }
         row::refresh_combo(
-            &self.imp().shift_tap_row,
+            &imp.shift_tap_row,
             &controller,
             "slots.shift_tap",
             &[
@@ -285,21 +359,6 @@ impl SettingsPage for LanguagesPage {
                 ("swallow", labels::shift_tap_name("swallow")),
             ],
         );
-        row::refresh_combo(
-            &self.imp().assembly_mode_row,
-            &controller,
-            "assembly.mode",
-            &[
-                ("slots", labels::assembly_mode_name("slots")),
-                ("mixed", labels::assembly_mode_name("mixed")),
-            ],
-        );
-        let mixed = controller.get_text("assembly.mode") == "mixed";
-        self.imp().members_row.set_sensitive(mixed);
-        let members = controller.get_list("assembly.members").join(", ");
-        if self.imp().members_row.text() != members {
-            self.imp().members_row.set_text(&members);
-        }
         self.reload_bindings();
     }
 }

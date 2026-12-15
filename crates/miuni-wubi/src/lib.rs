@@ -8,11 +8,11 @@
 //! is a new [`WubiVersion`] implementation plus a registry arm; the analysis
 //! code does not change.
 //!
-//! The bundled Wubi 98 table comes from Shuishan's IME dictionary
-//! (`data/wubi-shuishan.tsv`) and is exposed via [`bundled_dictionary`]. Point
-//! `zh.wubi.table` / `--wubi-table` at another table to replace it;
-//! [`WubiModule::from_dictionary`] accepts the same TSV format as the pinyin
-//! dictionary (`code<TAB>surface<TAB>weight`).
+//! The default Wubi 98 table comes from Shuishan's IME dictionary and is
+//! installed as `wubi-shuishan.tsv` with the application (loaded through
+//! [`bundled_dictionary`]). Point `zh.wubi.table` / `--wubi-table` at another
+//! table to replace it; [`WubiModule::from_dictionary`] accepts the same TSV
+//! format as the pinyin dictionary (`code<TAB>surface<TAB>weight`).
 
 use std::sync::{Arc, OnceLock};
 
@@ -23,8 +23,8 @@ use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDesc
 const MODULE_ID: ModuleId = ModuleId("zh-wubi");
 const MAX_EDGES: usize = 40;
 const MAX_PREFIX_KEYS: usize = 512;
-/// Shuishan Wubi 98 table converted to Miuni TSV.
-const BUNDLED_DICTIONARY: &str = include_str!("../../../data/wubi-shuishan.tsv");
+/// Shuishan Wubi 98 table converted to Miuni TSV and installed with the app.
+const DEFAULT_DICTIONARY_FILE: &str = "wubi-shuishan.tsv";
 
 /// Properties that distinguish one wubi table generation from another.
 pub trait WubiVersion: Send + Sync {
@@ -88,17 +88,29 @@ pub fn version_by_id(id: &str) -> Option<Box<dyn WubiVersion>> {
     WubiVersionKind::parse(id).map(WubiVersionKind::version)
 }
 
-/// Parse the bundled Shuishan Wubi 98 table once and share it between modules.
+fn load_bundled_dictionary() -> Result<Arc<Dictionary>, String> {
+    let path =
+        miuni_data::dictionary_path(DEFAULT_DICTIONARY_FILE).map_err(|error| error.to_string())?;
+    let mut dictionary = Dictionary::load(&path)
+        .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
+    dictionary.retain_unified_ideographs();
+    Ok(Arc::new(dictionary))
+}
+
+/// Load the installed Shuishan Wubi 98 table once and share it between modules.
+///
+/// The TSV is read from the data files installed with Miuni, not compiled into
+/// the binary. Returns a readable error when the file is missing so the daemon
+/// can warn and fall back to a custom table or personal entries.
+pub fn try_bundled_dictionary() -> Result<Arc<Dictionary>, String> {
+    static DICTIONARY: OnceLock<Result<Arc<Dictionary>, String>> = OnceLock::new();
+    DICTIONARY.get_or_init(load_bundled_dictionary).clone()
+}
+
+/// Convenience wrapper around [`try_bundled_dictionary`] for tests and callers
+/// that treat missing installed data as fatal.
 pub fn bundled_dictionary() -> Arc<Dictionary> {
-    static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    DICTIONARY
-        .get_or_init(|| {
-            let mut dictionary = Dictionary::parse_tsv(BUNDLED_DICTIONARY)
-                .expect("bundled Shuishan wubi dictionary");
-            dictionary.retain_unified_ideographs();
-            Arc::new(dictionary)
-        })
-        .clone()
+    try_bundled_dictionary().unwrap_or_else(|error| panic!("{error}"))
 }
 
 /// Wubi input module backed by a code table.

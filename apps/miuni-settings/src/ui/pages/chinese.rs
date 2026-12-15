@@ -222,7 +222,7 @@ impl SettingsPage for ChinesePage {
         );
         let dictionary = controller.get_text("zh.pinyin.dictionary");
         let subtitle = if dictionary.trim().is_empty() {
-            gettext("内置 MIT + 万象拼音词库")
+            gettext("随应用安装的 MIT + 万象拼音词库")
         } else {
             row::display_path(&dictionary)
         };
@@ -231,7 +231,7 @@ impl SettingsPage for ChinesePage {
             .set_sensitive(!dictionary.trim().is_empty());
         let table = controller.get_text("zh.wubi.table");
         let table_subtitle = if table.trim().is_empty() {
-            gettext("内置水杉 98 五笔词库")
+            gettext("随应用安装的水杉 98 五笔词库")
         } else {
             row::display_path(&table)
         };

@@ -280,7 +280,7 @@ fn show_about(window: &MiuniWindow) {
         .developers(vec!["Miuni contributors".to_owned()])
         .copyright("© 2026 Miuni contributors")
         .comments(gettext(
-            "候选字体：MiSans（Xiaomi）、Noto Sans CJK JP（Google），缺字回退落尘无衬（Lorchin Sans，WTFPL）。字体文件随守护进程内置。",
+            "候选字体：MiSans（Xiaomi）、Noto Sans CJK JP（Google），缺字回退落尘无衬（Lorchin Sans，WTFPL）。字体文件随应用安装到系统字体目录。",
         ))
         .build();
     about.set_transient_for(Some(window));

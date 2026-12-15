@@ -10,11 +10,15 @@ use miuni_config::{Status, find_spec};
 
 pub fn option_title(path: &str) -> String {
     let title = match path {
-        "slots.languages" => "槽位语言",
-        "slots.bindings" => "切换按键",
+        "profiles.bindings" => "模式切换按键",
+        "profiles.1.kind" => "模式 1 类型",
+        "profiles.1.languages" => "模式 1 语言与权重",
+        "profiles.2.kind" => "模式 2 类型",
+        "profiles.2.languages" => "模式 2 语言与权重",
+        "profiles.3.kind" => "模式 3 类型",
+        "profiles.3.languages" => "模式 3 语言与权重",
+        "slots.bindings" => "内部槽位切换按键",
         "slots.shift_tap" => "Shift 单击",
-        "assembly.mode" => "拼装模式",
-        "assembly.members" => "混合语言权重",
         "modes.u.enabled" => "启用 U 模式",
         "modes.u.trigger" => "U 模式触发键",
         "modes.u.cjk_only" => "仅限 CJK 统一表意文字",
@@ -106,8 +110,10 @@ pub fn shift_tap_name(value: &str) -> String {
 
 pub fn assembly_mode_name(value: &str) -> String {
     gettext(match value {
-        "slots" => "1+1+1 单语言槽位",
-        "mixed" => "加权混合",
+        "1+1" => "1+1 双语言混合",
+        "slots" | "1+1+1" => "1+1+1 单语言槽位",
+        "2+1" => "2+1 混合 + 单语言",
+        "mixed" => "3 语言加权混合",
         other => other,
     })
 }

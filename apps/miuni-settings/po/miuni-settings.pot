@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: miuni-settings 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/miuni/miuni/issues\n"
-"POT-Creation-Date: 2026-12-14 23:51+0800\n"
+"POT-Creation-Date: 2026-12-15 13:57+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -48,7 +48,35 @@ msgstr ""
 #: ../src/app/application.rs:283
 msgid ""
 "候选字体：MiSans（Xiaomi）、Noto Sans CJK JP（Google），缺字回退落尘无衬"
-"（Lorchin Sans，WTFPL）。字体文件随守护进程内置。"
+"（Lorchin Sans，WTFPL）。字体文件随应用安装到系统字体目录。"
+msgstr ""
+
+#: ../src/platform/process.rs:101
+msgid "无法启用 systemd 用户服务"
+msgstr ""
+
+#: ../src/platform/process.rs:111
+msgid "无法启动 systemd 用户服务"
+msgstr ""
+
+#: ../src/platform/process.rs:120
+msgid "systemd 用户服务已启动，但未检测到 miuni-daemon 进程"
+msgstr ""
+
+#: ../src/platform/process.rs:124
+msgid "找不到 miuni-daemon 可执行文件"
+msgstr ""
+
+#: ../src/platform/process.rs:128
+msgid "miuni-daemon 启动后很快退出"
+msgstr ""
+
+#: ../src/platform/process.rs:164
+msgid "无法启动 miuni-daemon"
+msgstr ""
+
+#: ../src/platform/process.rs:194
+msgid "无法停止 miuni-daemon，PID"
 msgstr ""
 
 #: ../src/ui/controller.rs:163
@@ -79,7 +107,7 @@ msgstr ""
 msgid "已载入，但有"
 msgstr ""
 
-#: ../src/ui/controller.rs:278 ../src/ui/pages/overview.rs:399
+#: ../src/ui/controller.rs:278 ../src/ui/pages/overview.rs:487
 msgid "个问题"
 msgstr ""
 
@@ -116,7 +144,7 @@ msgstr ""
 msgid "优先级"
 msgstr ""
 
-#: ../src/ui/labels.rs:71
+#: ../src/ui/labels.rs:75
 msgid "（预留：尚未被守护进程读取）"
 msgstr ""
 
@@ -184,7 +212,7 @@ msgstr ""
 msgid "罗马字、旧字体与词典"
 msgstr ""
 
-#: ../src/ui/window.rs:277
+#: ../src/ui/window.rs:277 ../resources/ui-prebuilt/languages.ui:12
 msgid "输入模式"
 msgstr ""
 
@@ -220,7 +248,7 @@ msgstr ""
 msgid "未保存"
 msgstr ""
 
-#: ../src/ui/window.rs:447 ../src/ui/pages/overview.rs:337
+#: ../src/ui/window.rs:447 ../src/ui/pages/overview.rs:425
 msgid "关闭"
 msgstr ""
 
@@ -233,7 +261,7 @@ msgid "将从磁盘重新读取配置。"
 msgstr ""
 
 #: ../src/ui/window.rs:466 ../src/ui/window.rs:494 ../src/ui/window.rs:622
-#: ../src/ui/pages/languages.rs:228
+#: ../src/ui/pages/languages.rs:269
 msgid "取消"
 msgstr ""
 
@@ -274,19 +302,19 @@ msgid "保存并退出"
 msgstr ""
 
 #: ../src/ui/pages/candidates.rs:131
-msgid "恢复内置 MiSans Medium"
+msgid "恢复默认 MiSans Medium"
 msgstr ""
 
 #: ../src/ui/pages/candidates.rs:137
-msgid "恢复内置 Noto Sans CJK JP"
+msgid "恢复默认 Noto Sans CJK JP"
 msgstr ""
 
 #: ../src/ui/pages/candidates.rs:224
-msgid "内置 MiSans Medium"
+msgid "随应用安装的 MiSans Medium（默认）"
 msgstr ""
 
 #: ../src/ui/pages/candidates.rs:232
-msgid "内置 Noto Sans CJK JP"
+msgid "随应用安装的 Noto Sans CJK JP（默认）"
 msgstr ""
 
 #: ../src/ui/pages/candidates.rs:268
@@ -314,11 +342,11 @@ msgid "参与同一段组字；至少启用一种"
 msgstr ""
 
 #: ../src/ui/pages/chinese.rs:225
-msgid "内置 MIT + 万象拼音词库"
+msgid "随应用安装的 MIT + 万象拼音词库"
 msgstr ""
 
 #: ../src/ui/pages/chinese.rs:234
-msgid "内置水杉 98 五笔词库"
+msgid "随应用安装的水杉 98 五笔词库"
 msgstr ""
 
 #: ../src/ui/pages/dictionaries.rs:133
@@ -340,166 +368,162 @@ msgid "默认目录"
 msgstr ""
 
 #: ../src/ui/pages/japanese.rs:145
-msgid "内置全量 Mozc 词典"
+msgid "随应用安装的全量 Mozc 词典"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:100 ../resources/ui-prebuilt/languages.ui:12
-msgid "槽位"
-msgstr ""
-
-#: ../src/ui/pages/languages.rs:177
+#: ../src/ui/pages/languages.rs:220
 msgid "条绑定"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:181
+#: ../src/ui/pages/languages.rs:224
 msgid "trigger=action"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:186
+#: ../src/ui/pages/languages.rs:229
 msgid "删除这条绑定"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:189
+#: ../src/ui/pages/languages.rs:232
 msgid "删除绑定"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:206
+#: ../src/ui/pages/languages.rs:249
 msgid "至少保留一条切换绑定"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:212
+#: ../src/ui/pages/languages.rs:255
 msgid "已删除"
 msgstr ""
 
-#: ../src/ui/pages/languages.rs:218
-msgid "例如 ctrl+space=toggle:0,2"
-msgstr ""
-
-#: ../src/ui/pages/languages.rs:222
-msgid "添加切换绑定"
-msgstr ""
-
-#: ../src/ui/pages/languages.rs:224
-msgid "格式为 trigger=action。shift-tap=cycle 可单独使用。"
-msgstr ""
-
-#: ../src/ui/pages/languages.rs:229
+#: ../src/ui/pages/languages.rs:270
 msgid "添加"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:204
+#: ../src/ui/pages/overview.rs:135
+msgid "Flatpak 沙箱内无法管理宿主机输入法"
+msgstr ""
+
+#: ../src/ui/pages/overview.rs:240
 msgid "Wayland"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:206
+#: ../src/ui/pages/overview.rs:242
 msgid "非 Wayland"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:209
+#: ../src/ui/pages/overview.rs:245
 msgid "未知显示名"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:217
+#: ../src/ui/pages/overview.rs:253
 msgid "niri"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:219
+#: ../src/ui/pages/overview.rs:255
 msgid "检测到 NIRI_SOCKET；平铺布局交给 niri"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:223
+#: ../src/ui/pages/overview.rs:259
 msgid "其他合成器"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:227
+#: ../src/ui/pages/overview.rs:263
 msgid "未检测到 niri IPC；界面仍保持 Wayland only"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:237
+#: ../src/ui/pages/overview.rs:273
 msgid "没有可用显示"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:254
+#: ../src/ui/pages/overview.rs:290
 msgid "输出"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:261
+#: ../src/ui/pages/overview.rs:297
 msgid "缩放"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:275
+#: ../src/ui/pages/overview.rs:311
 msgid "个输出"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:283
+#: ../src/ui/pages/overview.rs:319
 msgid "探测失败"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:286
+#: ../src/ui/pages/overview.rs:322
 msgid "可用"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:293
+#: ../src/ui/pages/overview.rs:329
 msgid "缺失"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:295
+#: ../src/ui/pages/overview.rs:331
 msgid "合成器未暴露 zwp_input_method_manager_v2"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:301
+#: ../src/ui/pages/overview.rs:342 ../src/ui/pages/overview.rs:350
 msgid "运行中"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:306
+#: ../src/ui/pages/overview.rs:354
 msgid "未运行"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:320
+#: ../src/ui/pages/overview.rs:359
+msgid "已停止"
+msgstr ""
+
+#: ../src/ui/pages/overview.rs:391
+msgid "切换输入法失败"
+msgstr ""
+
+#: ../src/ui/pages/overview.rs:408
 msgid "配置文件解析问题"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:329
+#: ../src/ui/pages/overview.rs:417
 msgid "没有发现问题。"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:334
+#: ../src/ui/pages/overview.rs:422
 msgid "配置问题"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:345
+#: ../src/ui/pages/overview.rs:433
 msgid "已复制配置路径"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:351
+#: ../src/ui/pages/overview.rs:439
 msgid "已复制启动命令"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:387
+#: ../src/ui/pages/overview.rs:475
 msgid "文件尚未创建"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:393
+#: ../src/ui/pages/overview.rs:481
 msgid "正常"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:395
+#: ../src/ui/pages/overview.rs:483
 msgid "配置值和触发键均有效"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:412
+#: ../src/ui/pages/overview.rs:500
 msgid "没有预留选项"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:414
+#: ../src/ui/pages/overview.rs:502
 msgid "预留"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:429
+#: ../src/ui/pages/overview.rs:517
 msgid "是"
 msgstr ""
 
-#: ../src/ui/pages/overview.rs:431
+#: ../src/ui/pages/overview.rs:519
 msgid "否"
 msgstr ""
 
@@ -532,22 +556,22 @@ msgid "维护"
 msgstr ""
 
 #: ../resources/ui-prebuilt/advanced.ui:64
-#: ../resources/ui-prebuilt/overview.ui:155
+#: ../resources/ui-prebuilt/overview.ui:167
 msgid "预览将写入的 TOML"
 msgstr ""
 
 #: ../resources/ui-prebuilt/advanced.ui:75
-#: ../resources/ui-prebuilt/overview.ui:132
+#: ../resources/ui-prebuilt/overview.ui:144
 msgid "打开配置文件"
 msgstr ""
 
 #: ../resources/ui-prebuilt/advanced.ui:86
-#: ../resources/ui-prebuilt/overview.ui:144
+#: ../resources/ui-prebuilt/overview.ui:156
 msgid "打开配置目录"
 msgstr ""
 
 #: ../resources/ui-prebuilt/advanced.ui:97
-#: ../resources/ui-prebuilt/overview.ui:191
+#: ../resources/ui-prebuilt/overview.ui:203
 msgid "恢复全部默认值"
 msgstr ""
 
@@ -675,39 +699,67 @@ msgid "清除词典路径"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:13
-msgid "三个独立槽位按轮换顺序排列；mixed 模式下由加权成员接管。"
+msgid ""
+"Ctrl+Space 在模式 1 / 2 / 3 之间循环切换。每种模式可选择 1+1、1+1+1、2+1 或 "
+"mixed，并自定义语言与权重。"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:16
-msgid "槽位 1"
+msgid "模式 1 类型"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:21
-msgid "槽位 2"
+msgid "模式 1 语言与权重"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:26
-msgid "槽位 3"
+msgid "模式 2 类型"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:31
+msgid "模式 2 语言与权重"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:36
-msgid "拼装"
+msgid "模式 3 类型"
 msgstr ""
 
-#: ../resources/ui-prebuilt/languages.ui:47
-msgid "切换按键"
-msgstr ""
-
-#: ../resources/ui-prebuilt/languages.ui:48
-msgid "格式 trigger=action，例如 shift-tap=cycle、ctrl+space=toggle:0,2。"
+#: ../resources/ui-prebuilt/languages.ui:41
+msgid "模式 3 语言与权重"
 msgstr ""
 
 #: ../resources/ui-prebuilt/languages.ui:51
-msgid "绑定列表"
+msgid "模式切换按键"
 msgstr ""
 
-#: ../resources/ui-prebuilt/languages.ui:60
-msgid "添加绑定"
+#: ../resources/ui-prebuilt/languages.ui:52
+msgid "格式 trigger=action，例如 ctrl+space=cycle、alt+1=activate:1。"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:55
+msgid "模式切换绑定"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:64
+msgid "添加模式切换绑定"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:73
+msgid "模式内部槽位切换按键"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:74
+msgid ""
+"1+1+1 与 2+1 模式内部使用，格式 trigger=action，例如 shift-tap=cycle、"
+"alt+1=activate:1。"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:77
+msgid "槽位切换绑定"
+msgstr ""
+
+#: ../resources/ui-prebuilt/languages.ui:86
+msgid "添加槽位切换绑定"
 msgstr ""
 
 #: ../resources/ui-prebuilt/modes.ui:12
@@ -715,7 +767,7 @@ msgid "U 模式"
 msgstr ""
 
 #: ../resources/ui-prebuilt/modes.ui:13
-msgid "输入 Unicode 码位，例如 Ctrl+U 后输入 4e00。"
+msgid "输入 Unicode 码位，例如按住 Enter 再按 U，然后输入 4e00。"
 msgstr ""
 
 #: ../resources/ui-prebuilt/modes.ui:27
@@ -727,102 +779,118 @@ msgid "数字、日期、时间与符号转换，例如 v123。"
 msgstr ""
 
 #: ../resources/ui-prebuilt/overview.ui:12
-msgid "运行状态"
+msgid "输入法开关"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:15
-msgid "会话"
+#: ../resources/ui-prebuilt/overview.ui:13
+msgid "启用后立即启动 miuni-daemon，并在登录时自动启动；关闭后停止守护进程。"
 msgstr ""
 
 #: ../resources/ui-prebuilt/overview.ui:16
-msgid "Wayland 会话与显示名"
+msgid "启用 Miuni 输入法"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:26
-msgid "合成器"
+#: ../resources/ui-prebuilt/overview.ui:17
+msgid "正在检测守护进程状态…"
+msgstr ""
+
+#: ../resources/ui-prebuilt/overview.ui:24
+msgid "运行状态"
 msgstr ""
 
 #: ../resources/ui-prebuilt/overview.ui:27
-msgid "niri 通过 NIRI_SOCKET 识别"
+msgid "会话"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:37
-msgid "输入法协议"
+#: ../resources/ui-prebuilt/overview.ui:28
+msgid "Wayland 会话与显示名"
 msgstr ""
 
 #: ../resources/ui-prebuilt/overview.ui:38
+msgid "合成器"
+msgstr ""
+
+#: ../resources/ui-prebuilt/overview.ui:39
+msgid "niri 通过 NIRI_SOCKET 识别"
+msgstr ""
+
+#: ../resources/ui-prebuilt/overview.ui:49
+msgid "输入法协议"
+msgstr ""
+
+#: ../resources/ui-prebuilt/overview.ui:50
 msgid "探测 input-method-v2 / text-input-v3"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:54
+#: ../resources/ui-prebuilt/overview.ui:66
 msgid "守护进程"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:55
+#: ../resources/ui-prebuilt/overview.ui:67
 msgid "miuni-daemon 是否正在运行"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:65
+#: ../resources/ui-prebuilt/overview.ui:77
 msgid "显示器"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:66
+#: ../resources/ui-prebuilt/overview.ui:78
 msgid "来自 GDK，逐个输出核对缩放"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:73
+#: ../resources/ui-prebuilt/overview.ui:85
 msgid "配置"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:76
+#: ../resources/ui-prebuilt/overview.ui:88
 msgid "配置文件"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:85
+#: ../resources/ui-prebuilt/overview.ui:97
 msgid "复制配置路径"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:92
+#: ../resources/ui-prebuilt/overview.ui:104
 msgid "上次修改"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:98
+#: ../resources/ui-prebuilt/overview.ui:110
 msgid "配置健康"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:113
+#: ../resources/ui-prebuilt/overview.ui:125
 msgid "查看全部问题"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:121
+#: ../resources/ui-prebuilt/overview.ui:133
 msgid "预留选项"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:129
+#: ../resources/ui-prebuilt/overview.ui:141
 msgid "操作"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:133
+#: ../resources/ui-prebuilt/overview.ui:145
 msgid "用系统默认编辑器打开 config.toml"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:156
+#: ../resources/ui-prebuilt/overview.ui:168
 msgid "保存前检查最终内容"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:167
+#: ../resources/ui-prebuilt/overview.ui:179
 msgid "复制守护进程启动命令"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:179
+#: ../resources/ui-prebuilt/overview.ui:191
 msgid "从磁盘重新载入"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:180
+#: ../resources/ui-prebuilt/overview.ui:192
 msgid "丢弃未保存的修改"
 msgstr ""
 
-#: ../resources/ui-prebuilt/overview.ui:192
+#: ../resources/ui-prebuilt/overview.ui:204
 msgid "可用 Ctrl+Z 撤销；保存后生效"
 msgstr ""
 

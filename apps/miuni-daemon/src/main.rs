@@ -2,16 +2,16 @@ use std::{
     collections::{HashMap, HashSet},
     fs::File,
     io::{Read, Seek, SeekFrom, Write},
-    os::fd::AsFd,
+    os::fd::{AsFd, AsRawFd},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
-use miuni_config::Config;
+use miuni_config::{Config, PROFILE_COUNT, ProfileKind};
 use miuni_core::{
     ContentPurpose, LanguageId, Modifier, Modifiers, ShiftTapMode, SlotAction, SlotBindings,
-    SlotSet, SlotTrigger,
+    SlotConfigError, SlotSet, SlotTrigger,
 };
 use miuni_dict::{Dictionary, UserDictStore};
 use miuni_engine::Coordinator;
@@ -78,6 +78,113 @@ struct PendingShift {
     key: u32,
 }
 
+/// A physical key that is currently held down and eligible for key repeat.
+#[derive(Clone, Copy, Debug)]
+struct HeldKey {
+    key: u32,
+    time: u32,
+    next_repeat: Instant,
+    interval: Duration,
+}
+
+/// Client-side key repeat driven by `zwp_input_method_keyboard_grab_v2.repeat_info`.
+///
+/// Wayland leaves key repetition to the keyboard grab owner, so without this a
+/// held Backspace only ever produces a single press.
+#[derive(Clone, Debug, Default)]
+struct KeyRepeat {
+    rate: u32,
+    delay: Duration,
+    held: Option<HeldKey>,
+}
+
+impl KeyRepeat {
+    fn configure(&mut self, rate: i32, delay: i32) {
+        self.rate = u32::try_from(rate).unwrap_or(0);
+        self.delay = Duration::from_millis(u64::try_from(delay).unwrap_or(0));
+        if self.rate == 0 {
+            self.held = None;
+        } else if let Some(held) = &mut self.held {
+            held.interval = Duration::from_secs_f64(1.0 / self.rate as f64);
+        }
+    }
+
+    fn press(&mut self, time: u32, key: u32, now: Instant) {
+        if self.rate == 0 {
+            self.held = None;
+            return;
+        }
+        self.held = Some(HeldKey {
+            key,
+            time,
+            next_repeat: now + self.delay,
+            interval: Duration::from_secs_f64(1.0 / self.rate as f64),
+        });
+    }
+
+    fn release(&mut self, key: u32) {
+        if self.held.is_some_and(|held| held.key == key) {
+            self.held = None;
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.held = None;
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.held.map(|held| held.next_repeat)
+    }
+
+    fn take_due(&mut self, now: Instant) -> Option<(u32, u32)> {
+        let held = self.held?;
+        if now < held.next_repeat {
+            return None;
+        }
+        if let Some(held) = &mut self.held {
+            held.next_repeat += held.interval;
+            if held.next_repeat <= now {
+                held.next_repeat = now + held.interval;
+            }
+        }
+        Some((held.time, held.key))
+    }
+}
+
+/// Visible candidate range for the page containing `selected`.
+///
+/// `selected` is clamped into the candidate list; an empty list produces an
+/// empty range. The configured page size is always at least one.
+fn candidate_page_bounds(total: usize, selected: usize, page_size: usize) -> (usize, usize) {
+    if total == 0 {
+        return (0, 0);
+    }
+    let page_size = page_size.max(1);
+    let selected = selected.min(total - 1);
+    let start = (selected / page_size) * page_size;
+    let end = (start + page_size).min(total);
+    (start, end)
+}
+
+/// Selected index after moving `direction` pages, or `None` when already at
+/// the first/last page. The first candidate of the destination page is selected.
+fn candidate_page_target(
+    total: usize,
+    selected: usize,
+    page_size: usize,
+    direction: isize,
+) -> Option<usize> {
+    if total == 0 || direction == 0 {
+        return None;
+    }
+    let page_size = page_size.max(1);
+    let selected = selected.min(total - 1);
+    let current_page = selected / page_size;
+    let target_page = current_page.checked_add_signed(direction)?;
+    let start = target_page.checked_mul(page_size)?;
+    (start < total).then_some(start)
+}
+
 type FileStamp = (u64, u64, u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,11 +231,7 @@ impl ModeBindings {
     fn resolve(&self, keysym: u32, modifiers: Modifiers, buffer_empty: bool) -> Option<InputMode> {
         // Caps Lock can turn `u` into `U`; trigger matching is case-insensitive
         // for plain ASCII letters.
-        let keysym = if (u32::from(b'A')..=u32::from(b'Z')).contains(&keysym) {
-            keysym + u32::from(b'a' - b'A')
-        } else {
-            keysym
-        };
+        let keysym = normalize_letter_keysym(keysym);
         let pressed = SlotTrigger::Chord { keysym, modifiers };
         let unmodified = modifiers.is_empty();
         if self
@@ -145,6 +248,57 @@ impl ModeBindings {
         }
         None
     }
+
+    fn uses_leader(&self, leader: u32, modifiers: Modifiers) -> bool {
+        let leader = normalize_letter_keysym(leader);
+        [self.u, self.v].into_iter().flatten().any(|trigger| {
+            matches!(
+                trigger,
+                SlotTrigger::LeaderChord {
+                    leader: trigger_leader,
+                    modifiers: trigger_modifiers,
+                    ..
+                } if trigger_leader == leader && trigger_modifiers == modifiers
+            )
+        })
+    }
+
+    fn resolve_leader(&self, leader: u32, keysym: u32, modifiers: Modifiers) -> Option<InputMode> {
+        let pressed = SlotTrigger::LeaderChord {
+            leader: normalize_letter_keysym(leader),
+            keysym: normalize_letter_keysym(keysym),
+            modifiers,
+        };
+        if self.u == Some(pressed) {
+            return Some(InputMode::U);
+        }
+        if self.v == Some(pressed) {
+            return Some(InputMode::V);
+        }
+        None
+    }
+}
+
+fn normalize_letter_keysym(keysym: u32) -> u32 {
+    if (u32::from(b'A')..=u32::from(b'Z')).contains(&keysym) {
+        keysym + u32::from(b'a' - b'A')
+    } else {
+        keysym
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LeaderTrigger {
+    Mode(InputMode),
+    Profile(SlotAction),
+    Slot(SlotAction),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingLeader {
+    key: u32,
+    time: u32,
+    keysym: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -205,7 +359,9 @@ fn collect_system_surfaces(config: &Config) -> HashSet<String> {
     let mut set = HashSet::new();
     let zh_variant = config.zh.traditional.then_some(Variant::TraditionalChinese);
     let ja_variant = config.ja.kyujitai.then_some(Variant::JapaneseKyujitai);
-    add_dictionary_surfaces(&mut set, &miuni_pinyin::builtin_dictionary(), zh_variant);
+    if let Ok(dictionary) = miuni_pinyin::try_builtin_dictionary() {
+        add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
+    }
 
     if !config.zh.pinyin.dictionary.trim().is_empty() {
         if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.pinyin.dictionary)) {
@@ -213,17 +369,23 @@ fn collect_system_surfaces(config: &Config) -> HashSet<String> {
         }
     }
     if config.zh.wubi.table.trim().is_empty() {
-        add_dictionary_surfaces(&mut set, &miuni_wubi::bundled_dictionary(), zh_variant);
+        if let Ok(dictionary) = miuni_wubi::try_bundled_dictionary() {
+            add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
+        }
     } else if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
         add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
     }
     if config.ja.dictionary.trim().is_empty() {
-        add_dictionary_surfaces(&mut set, &miuni_romaji::bundled_dictionary(), ja_variant);
+        if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
+            add_dictionary_surfaces(&mut set, &dictionary, ja_variant);
+        }
     } else {
         match Dictionary::load(expand_tilde(&config.ja.dictionary)) {
             Ok(dictionary) => add_dictionary_surfaces(&mut set, &dictionary, ja_variant),
             Err(_) => {
-                add_dictionary_surfaces(&mut set, &miuni_romaji::bundled_dictionary(), ja_variant)
+                if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
+                    add_dictionary_surfaces(&mut set, &dictionary, ja_variant);
+                }
             }
         }
     }
@@ -266,7 +428,9 @@ struct State {
     config: Config,
     config_path: Option<PathBuf>,
     cli_args: Vec<String>,
-    mixed: bool,
+    profiles: [RuntimeProfile; PROFILE_COUNT],
+    profile_active: usize,
+    profile_bindings: SlotBindings,
     watched: Vec<WatchedFile>,
     user_store: UserDictStore,
     system_surfaces: HashSet<String>,
@@ -282,12 +446,16 @@ struct State {
     mode_bindings: ModeBindings,
     coordinator: Coordinator,
     slots: SlotSet,
+    /// Active state in 2+1 mode: 0 = mixed pair (slots 0+1), 1 = single (slot 2).
+    pair_active: usize,
     bindings: SlotBindings,
     shift_down: bool,
     shift_tap: bool,
     shift_tap_mode: ShiftTapMode,
     pending_shift: Option<PendingShift>,
     pending_modifiers: Option<(u32, u32, u32, u32)>,
+    pending_leader: Option<PendingLeader>,
+    repeat: KeyRepeat,
     /// Presses that were consumed by the input method and whose releases must
     /// therefore not be forwarded to the application.
     suppressed_release: HashSet<u32>,
@@ -304,38 +472,86 @@ struct State {
     quit: bool,
 }
 
-fn active_languages(config: &Config, slots: &SlotSet) -> Vec<LanguageId> {
-    if config.assembly.mode == "mixed" {
-        config
-            .assembly_members()
-            .map(|members| members.iter().map(|slot| slot.language).collect())
-            .unwrap_or_default()
-    } else {
-        let mut languages = Vec::new();
-        for language in slots.slots() {
-            if !languages.contains(language) {
-                languages.push(*language);
-            }
-        }
-        languages
-    }
+/// Parsed runtime view of one of the three customizable input modes.
+#[derive(Clone, Debug)]
+struct RuntimeProfile {
+    kind: ProfileKind,
+    languages: Vec<LanguageId>,
 }
 
-fn coordinator_for(
+fn profiles_from_config(config: &Config) -> Result<[RuntimeProfile; PROFILE_COUNT], String> {
+    let mut profiles: Vec<RuntimeProfile> = Vec::with_capacity(PROFILE_COUNT);
+    for index in 0..PROFILE_COUNT {
+        profiles.push(RuntimeProfile {
+            kind: config.profile_kind(index)?,
+            languages: config.profile_languages(index)?,
+        });
+    }
+    profiles
+        .try_into()
+        .map_err(|_| "expected three input modes".to_owned())
+}
+
+fn slots_for_profile(profile: &RuntimeProfile) -> SlotSet {
+    let fallback = LanguageId::EN;
+    let first = profile.languages.first().copied().unwrap_or(fallback);
+    let second = profile.languages.get(1).copied().unwrap_or(first);
+    let third = profile.languages.get(2).copied().unwrap_or(second);
+    SlotSet::new([first, second, third])
+}
+
+/// Union of languages used by all profiles, so one coordinator can switch modes
+/// without rebuilding modules.
+fn active_languages(config: &Config) -> Vec<LanguageId> {
+    let mut languages = Vec::new();
+    for index in 0..PROFILE_COUNT {
+        if let Ok(profile_languages) = config.profile_languages(index) {
+            for language in profile_languages {
+                if !languages.contains(&language) {
+                    languages.push(language);
+                }
+            }
+        }
+    }
+    languages
+}
+
+fn coordinator_for_profile(
     config: &Config,
-    slots: &SlotSet,
     user_store: &UserDictStore,
+    profile_index: usize,
+    internal_active: usize,
 ) -> Result<Coordinator, String> {
-    let assembly = if config.assembly.mode == "mixed" {
-        config.mixed_assembly()?
-    } else {
-        slots.assembly()
-    };
-    let languages = active_languages(config, slots);
+    let assembly = config.profile_assembly(profile_index, internal_active)?;
+    let languages = active_languages(config);
     let mut coordinator = Coordinator::new(build_modules(config, &languages, user_store));
     coordinator.set_assembly(assembly);
     coordinator.set_decoder_config(decoder_config(config));
     Ok(coordinator)
+}
+
+/// Apply a slot action to the two states of `2+1` mode: 0 = mixed pair,
+/// 1 = alternate single language.
+fn apply_pair_slot_action(active: usize, action: SlotAction) -> Result<usize, SlotConfigError> {
+    let validate = |index: usize| {
+        if index >= 2 {
+            Err(SlotConfigError::InvalidSlot(index))
+        } else {
+            Ok(index)
+        }
+    };
+    match action {
+        SlotAction::Cycle => Ok((active + 1) % 2),
+        SlotAction::Activate(index) => validate(index),
+        SlotAction::Toggle { first, second } => {
+            let first = validate(first)?;
+            let second = validate(second)?;
+            if first == second {
+                return Err(SlotConfigError::ToggleNeedsTwoSlots(first, second));
+            }
+            Ok(if active == second { first } else { second })
+        }
+    }
 }
 
 fn watched_files(
@@ -380,14 +596,16 @@ impl State {
         config: Config,
         config_path: Option<PathBuf>,
         cli_args: Vec<String>,
-        slots: SlotSet,
         bindings: SlotBindings,
     ) -> Result<Self, String> {
         let user_store = load_user_store(&config);
-        let coordinator = coordinator_for(&config, &slots, &user_store)?;
+        let profiles = profiles_from_config(&config)?;
+        let profile_bindings =
+            SlotBindings::parse(&config.profiles.bindings).map_err(|error| error.to_string())?;
+        let coordinator = coordinator_for_profile(&config, &user_store, 0, 0)?;
+        let slots = slots_for_profile(&profiles[0]);
         let system_surfaces = collect_system_surfaces(&config);
         let mode_bindings = ModeBindings::from_config(&config)?;
-        let mixed = config.assembly.mode == "mixed";
         let watched = watched_files(&config, config_path.as_deref(), &user_store);
         let color_scheme = color_scheme_for(&config);
         let style = popup_style(&config, color_scheme);
@@ -409,7 +627,9 @@ impl State {
             config: config.clone(),
             config_path,
             cli_args,
-            mixed,
+            profiles,
+            profile_active: 0,
+            profile_bindings,
             watched,
             user_store,
             system_surfaces,
@@ -425,12 +645,15 @@ impl State {
             mode_bindings,
             coordinator,
             slots,
+            pair_active: 0,
             bindings,
             shift_down: false,
             shift_tap: false,
             shift_tap_mode: config.slots.shift_tap,
             pending_shift: None,
             pending_modifiers: None,
+            pending_leader: None,
+            repeat: KeyRepeat::default(),
             suppressed_release: HashSet::new(),
             popup_style: style,
             color_scheme,
@@ -498,15 +721,29 @@ impl State {
     }
 
     fn apply_config(&mut self, config: Config) -> Result<(), String> {
-        let previous_slot = self.slots.active_index();
-        let mut slots = slots_from_config(&config)?;
-        let _ = slots.activate(previous_slot.min(2));
+        let previous_profile = self.profile_active.min(PROFILE_COUNT - 1);
+        let previous_kind = self.profiles[previous_profile].kind;
+        let previous_internal = if previous_kind == ProfileKind::PairPlusOne {
+            self.pair_active
+        } else {
+            self.slots.active_index()
+        };
+        let profiles = profiles_from_config(&config)?;
+        let profile_bindings =
+            SlotBindings::parse(&config.profiles.bindings).map_err(|error| error.to_string())?;
         let bindings =
             SlotBindings::parse(&config.slots.bindings).map_err(|error| error.to_string())?;
         let mode_bindings = ModeBindings::from_config(&config)?;
         let user_store = load_user_store(&config);
         let system_surfaces = collect_system_surfaces(&config);
-        let coordinator = coordinator_for(&config, &slots, &user_store)?;
+        let profile_active = previous_profile;
+        let internal_active = if profiles[profile_active].kind == previous_kind {
+            previous_internal
+        } else {
+            0
+        };
+        let coordinator =
+            coordinator_for_profile(&config, &user_store, profile_active, internal_active)?;
 
         if self.active {
             if let Some(text) = self.coordinator.commit_pending() {
@@ -515,14 +752,26 @@ impl State {
         }
 
         self.coordinator = coordinator;
-        self.slots = slots;
+        self.profiles = profiles;
+        self.profile_active = profile_active;
+        self.profile_bindings = profile_bindings;
+        self.slots = slots_for_profile(&self.profiles[profile_active]);
+        self.pair_active = 0;
+        match self.profiles[profile_active].kind {
+            ProfileKind::Slots => {
+                let _ = self.slots.activate(internal_active.min(2));
+            }
+            ProfileKind::PairPlusOne => {
+                self.pair_active = internal_active.min(1);
+            }
+            ProfileKind::Pair | ProfileKind::Mixed => {}
+        }
         self.bindings = bindings;
         self.mode_bindings = mode_bindings;
         self.user_store = user_store;
         self.system_surfaces = system_surfaces;
         self.context_menu = None;
         self.exit_mode();
-        self.mixed = config.assembly.mode == "mixed";
         self.shift_tap_mode = config.slots.shift_tap;
         self.color_scheme = color_scheme_for(&config);
         self.popup_style = popup_style(&config, self.color_scheme);
@@ -533,13 +782,19 @@ impl State {
         );
         self.verbose = config.debug.verbose;
         self.demo_pending = false;
+        self.pending_leader = None;
+        self.repeat.cancel();
         self.watched = watched_files(&config, self.config_path.as_deref(), &self.user_store);
         self.config = config;
         self.destroy_popup();
         if self.active {
             self.update_preedit();
         }
-        println!("config reloaded: {} mode", self.config.assembly.mode);
+        println!(
+            "config reloaded: mode {} ({})",
+            self.profile_active + 1,
+            self.current_kind().as_str()
+        );
         Ok(())
     }
 
@@ -584,6 +839,7 @@ impl State {
         self.mode_buffer.clear();
         self.mode_candidates.clear();
         self.mode_selected = 0;
+        self.repeat.cancel();
         self.update_preedit();
         self.update_popup(qh);
     }
@@ -657,6 +913,30 @@ impl State {
                 }
                 return ModeKeyResult::Consumed;
             }
+            xkb::keysyms::KEY_Up => {
+                if self.scroll_selection(-1) {
+                    self.update_popup(qh);
+                }
+                return ModeKeyResult::Consumed;
+            }
+            xkb::keysyms::KEY_Down => {
+                if self.scroll_selection(1) {
+                    self.update_popup(qh);
+                }
+                return ModeKeyResult::Consumed;
+            }
+            xkb::keysyms::KEY_Left => {
+                if self.page_candidates(-1) {
+                    self.update_popup(qh);
+                }
+                return ModeKeyResult::Consumed;
+            }
+            xkb::keysyms::KEY_Right => {
+                if self.page_candidates(1) {
+                    self.update_popup(qh);
+                }
+                return ModeKeyResult::Consumed;
+            }
             _ => {}
         }
 
@@ -706,6 +986,26 @@ impl State {
         }
     }
 
+    fn page_size(&self) -> usize {
+        self.config.candidates.page_size.max(1)
+    }
+
+    fn display_page_bounds(&self) -> (usize, usize) {
+        if self.input_mode != InputMode::Normal {
+            candidate_page_bounds(
+                self.mode_candidates.len(),
+                self.mode_selected,
+                self.page_size(),
+            )
+        } else {
+            candidate_page_bounds(
+                self.coordinator.candidates().len(),
+                self.coordinator.selected_index(),
+                self.page_size(),
+            )
+        }
+    }
+
     fn display_candidates(&self) -> Vec<String> {
         if let Some(menu) = &self.context_menu {
             return vec![
@@ -713,19 +1013,23 @@ impl State {
                 format!("置顶「{}」", menu.candidate),
             ];
         }
+        let (start, end) = self.display_page_bounds();
         if self.input_mode != InputMode::Normal {
-            return self.mode_candidates.clone();
+            return self.mode_candidates[start..end].to_vec();
         }
-        self.coordinator.candidate_surfaces()
+        self.coordinator.candidate_surfaces()[start..end].to_vec()
     }
 
     fn display_selected(&self) -> usize {
         if let Some(menu) = &self.context_menu {
             menu.selected
-        } else if self.input_mode != InputMode::Normal {
-            self.mode_selected
         } else {
-            self.coordinator.selected_index()
+            let (start, _) = self.display_page_bounds();
+            if self.input_mode != InputMode::Normal {
+                self.mode_selected - start
+            } else {
+                self.coordinator.selected_index() - start
+            }
         }
     }
 
@@ -739,8 +1043,8 @@ impl State {
         if self.context_menu.is_some() || self.input_mode != InputMode::Normal {
             return vec![FontRole::Chinese; self.display_candidates().len()];
         }
-        self.coordinator
-            .candidates()
+        let (start, end) = self.display_page_bounds();
+        self.coordinator.candidates()[start..end]
             .iter()
             .map(candidate_font_role)
             .collect()
@@ -932,7 +1236,17 @@ impl State {
 
     fn rebuild_after_user_dict(&mut self) {
         let buffer = self.coordinator.buffer().to_owned();
-        match coordinator_for(&self.config, &self.slots, &self.user_store) {
+        let internal_active = if self.current_kind() == ProfileKind::PairPlusOne {
+            self.pair_active
+        } else {
+            self.slots.active_index()
+        };
+        match coordinator_for_profile(
+            &self.config,
+            &self.user_store,
+            self.profile_active,
+            internal_active,
+        ) {
             Ok(mut coordinator) => {
                 if !buffer.is_empty() {
                     coordinator.push_text(&buffer);
@@ -992,6 +1306,37 @@ impl State {
         next != current && self.coordinator.select(next)
     }
 
+    /// Switch to the previous/next candidate page and select its first entry.
+    /// Returns whether the page/selection changed.
+    fn page_candidates(&mut self, direction: isize) -> bool {
+        if self.context_menu.is_some() {
+            return false;
+        }
+        if self.input_mode != InputMode::Normal {
+            let len = self.mode_candidates.len();
+            let Some(target) =
+                candidate_page_target(len, self.mode_selected, self.page_size(), direction)
+            else {
+                return false;
+            };
+            let changed = target != self.mode_selected;
+            self.mode_selected = target;
+            return changed;
+        }
+        let len = self.coordinator.candidates().len();
+        let Some(target) = candidate_page_target(
+            len,
+            self.coordinator.selected_index(),
+            self.page_size(),
+            direction,
+        ) else {
+            return false;
+        };
+        let changed = target != self.coordinator.selected_index();
+        self.coordinator.select(target);
+        changed
+    }
+
     /// Consume vertical wheel input while the pointer is over the popup.
     ///
     /// Only the vertical axis is handled: horizontal wheel is deliberately
@@ -1045,9 +1390,11 @@ impl State {
         let Some(row) = row else {
             return;
         };
+        let (start, end) = self.display_page_bounds();
         if self.input_mode != InputMode::Normal {
-            if button == BTN_LEFT && row < self.mode_candidates.len() {
-                self.mode_selected = row;
+            let index = start + row;
+            if button == BTN_LEFT && index < end {
+                self.mode_selected = index;
                 if let Some(text) = self.mode_candidate() {
                     self.commit_text(text);
                 }
@@ -1055,14 +1402,14 @@ impl State {
             return;
         }
 
-        let candidates = self.coordinator.candidate_surfaces();
-        if row >= candidates.len() {
+        let index = start + row;
+        if index >= end {
             return;
         }
         match button {
-            BTN_RIGHT => self.open_context_menu(row, qh),
+            BTN_RIGHT => self.open_context_menu(index, qh),
             BTN_LEFT => {
-                if self.coordinator.select(row) {
+                if self.coordinator.select(index) {
                     self.commit_selected();
                 }
             }
@@ -1316,21 +1663,116 @@ impl State {
         modifiers
     }
 
-    /// Switch the active 1+1+1 slot.
+    fn current_kind(&self) -> ProfileKind {
+        self.profiles[self.profile_active].kind
+    }
+
+    fn has_internal_switching(&self) -> bool {
+        matches!(
+            self.current_kind(),
+            ProfileKind::Slots | ProfileKind::PairPlusOne
+        )
+    }
+
+    fn internal_active(&self) -> usize {
+        if self.current_kind() == ProfileKind::PairPlusOne {
+            self.pair_active
+        } else {
+            self.slots.active_index()
+        }
+    }
+
+    fn slot_label(&self, internal_active: usize) -> String {
+        let profile = &self.profiles[self.profile_active];
+        let languages = &profile.languages;
+        match profile.kind {
+            ProfileKind::Slots => self.slots.active_language().to_string(),
+            ProfileKind::Pair => match languages.as_slice() {
+                [first, second, ..] => format!("{first}+{second}"),
+                [only] => only.to_string(),
+                [] => "none".to_owned(),
+            },
+            ProfileKind::PairPlusOne => {
+                if internal_active == 0 {
+                    match languages.as_slice() {
+                        [first, second, ..] => format!("{first}+{second}"),
+                        _ => "none".to_owned(),
+                    }
+                } else {
+                    languages
+                        .get(2)
+                        .map_or_else(|| "none".to_owned(), |language| language.to_string())
+                }
+            }
+            ProfileKind::Mixed => languages
+                .iter()
+                .map(|language| language.to_string())
+                .collect::<Vec<_>>()
+                .join("+"),
+        }
+    }
+
+    fn active_slot_label(&self) -> String {
+        self.slot_label(self.internal_active())
+    }
+
+    /// Switch the active slot (or the mixed-pair/single state in 2+1 mode).
     ///
     /// Whatever the candidate window currently shows is committed first, so a
     /// language switch never silently drops the visible candidate.
     fn apply_slot_action(&mut self, action: SlotAction) {
-        if self.mixed {
+        let kind = self.current_kind();
+        if !matches!(kind, ProfileKind::Slots | ProfileKind::PairPlusOne) {
             if self.verbose {
-                eprintln!("slot switch ignored in mixed mode");
+                eprintln!("slot switch ignored in {} mode", kind.as_str());
             }
             return;
         }
-        // Validate the switch before committing anything.
+        if kind == ProfileKind::PairPlusOne {
+            let index = match apply_pair_slot_action(self.pair_active, action) {
+                Ok(index) => index,
+                Err(error) => {
+                    eprintln!("slot switch failed: {error}");
+                    return;
+                }
+            };
+            let assembly = match self.config.profile_assembly(self.profile_active, index) {
+                Ok(assembly) => assembly,
+                Err(error) => {
+                    eprintln!("slot switch failed: {error}");
+                    return;
+                }
+            };
+            if let Some(text) = self.coordinator.commit_pending() {
+                if self.verbose {
+                    eprintln!("commit on switch: {text:?}");
+                }
+                self.commit_text(text);
+            }
+            self.pair_active = index;
+            let slot_index = if index == 0 { 0 } else { 2 };
+            let _ = self.slots.activate(slot_index);
+            self.coordinator.set_assembly(assembly);
+            self.coordinator.clear();
+            if self.active {
+                self.update_preedit();
+            }
+            self.destroy_popup();
+            println!("[slot {}] {}", index, self.slot_label(index));
+            return;
+        }
+
+        // 1+1+1: validate the switch before committing anything.
         let mut next_slots = self.slots.clone();
         let index = match next_slots.apply(action) {
             Ok(index) => index,
+            Err(error) => {
+                eprintln!("slot switch failed: {error}");
+                return;
+            }
+        };
+        let assembly = match self.config.profile_assembly(self.profile_active, index) {
+            Ok(assembly) => assembly,
             Err(error) => {
                 eprintln!("slot switch failed: {error}");
                 return;
@@ -1345,11 +1787,224 @@ impl State {
         }
 
         self.slots = next_slots;
-        self.coordinator.set_assembly(self.slots.assembly());
+        self.coordinator.set_assembly(assembly);
         self.coordinator.clear();
-        self.update_preedit();
+        if self.active {
+            self.update_preedit();
+        }
         self.destroy_popup();
         println!("[slot {}] {}", index, self.slots.active_language());
+    }
+
+    fn apply_profile_action(&mut self, action: SlotAction) {
+        let mut modes = SlotSet::new([
+            LanguageId("mode1"),
+            LanguageId("mode2"),
+            LanguageId("mode3"),
+        ]);
+        if modes.activate(self.profile_active).is_err() {
+            return;
+        }
+        let index = match modes.apply(action) {
+            Ok(index) => index,
+            Err(error) => {
+                eprintln!("mode switch failed: {error}");
+                return;
+            }
+        };
+        let assembly = match self.config.profile_assembly(index, 0) {
+            Ok(assembly) => assembly,
+            Err(error) => {
+                eprintln!("mode switch failed: {error}");
+                return;
+            }
+        };
+        if let Some(text) = self.coordinator.commit_pending() {
+            if self.verbose {
+                eprintln!("commit on mode switch: {text:?}");
+            }
+            self.commit_text(text);
+        }
+        self.profile_active = index;
+        self.slots = slots_for_profile(&self.profiles[index]);
+        self.pair_active = 0;
+        self.coordinator.set_assembly(assembly);
+        self.coordinator.clear();
+        if self.active {
+            self.update_preedit();
+        }
+        self.destroy_popup();
+        println!("[mode {}] {}", index + 1, self.active_slot_label());
+    }
+
+    fn resolve_leader_trigger(
+        &self,
+        leader: u32,
+        keysym: u32,
+        modifiers: Modifiers,
+    ) -> Option<LeaderTrigger> {
+        if let Some(action) = self
+            .profile_bindings
+            .resolve_leader(leader, keysym, modifiers)
+        {
+            return Some(LeaderTrigger::Profile(action));
+        }
+        if self.has_internal_switching() {
+            if let Some(action) = self.bindings.resolve_leader(leader, keysym, modifiers) {
+                return Some(LeaderTrigger::Slot(action));
+            }
+        }
+        self.mode_bindings
+            .resolve_leader(leader, keysym, modifiers)
+            .map(LeaderTrigger::Mode)
+    }
+
+    fn should_defer_leader(&self, keysym: u32, modifiers: Modifiers) -> bool {
+        if !self.active
+            || self.is_sensitive()
+            || self.context_menu.is_some()
+            || self.input_mode != InputMode::Normal
+        {
+            return false;
+        }
+        let keysym = normalize_letter_keysym(keysym);
+        let regular_chord = self
+            .profile_bindings
+            .resolve(&SlotTrigger::Chord { keysym, modifiers })
+            .is_some()
+            || (self.has_internal_switching()
+                && self
+                    .bindings
+                    .resolve(&SlotTrigger::Chord { keysym, modifiers })
+                    .is_some());
+        let mode_trigger = self
+            .mode_bindings
+            .resolve(keysym, modifiers, self.coordinator.is_empty())
+            .is_some();
+        if regular_chord || mode_trigger {
+            return false;
+        }
+        self.mode_bindings.uses_leader(keysym, modifiers)
+            || self.profile_bindings.uses_leader(keysym, modifiers)
+            || (self.has_internal_switching() && self.bindings.uses_leader(keysym, modifiers))
+    }
+
+    fn process_non_shift_key_press(&mut self, time: u32, key: u32, qh: &QueueHandle<Self>) {
+        let keysym = self.current_keysym(key);
+        let modifiers = self.current_modifiers();
+        let before_mode = self.input_mode;
+        let before_menu = self.context_menu.is_some();
+        let profile_chord = keysym.and_then(|keysym| {
+            self.profile_bindings
+                .resolve(&SlotTrigger::Chord { keysym, modifiers })
+                .map(|action| (keysym, action))
+        });
+        let slot_chord = if profile_chord.is_some() || !self.has_internal_switching() {
+            None
+        } else {
+            keysym.and_then(|keysym| {
+                self.bindings
+                    .resolve(&SlotTrigger::Chord { keysym, modifiers })
+                    .map(|action| (keysym, action))
+            })
+        };
+        let chord = profile_chord.or(slot_chord);
+        let consumed = if let Some((_, action)) = profile_chord {
+            self.suppressed_release.insert(key);
+            self.apply_profile_action(action);
+            true
+        } else if let Some((_, action)) = slot_chord {
+            self.suppressed_release.insert(key);
+            self.apply_slot_action(action);
+            true
+        } else {
+            let consumed = self.handle_key_press(time, key, qh);
+            if consumed {
+                // The application never saw the press, so it must not see
+                // the matching release either.
+                self.suppressed_release.insert(key);
+            }
+            consumed
+        };
+        if !consumed {
+            self.forward_key(
+                time,
+                key,
+                wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
+            );
+        }
+        if chord.is_some()
+            || self.input_mode != before_mode
+            || (!before_menu && self.context_menu.is_some())
+        {
+            self.repeat.cancel();
+        } else if !keysym.is_some_and(is_modifier_keysym) {
+            self.repeat.press(time, key, Instant::now());
+        }
+    }
+
+    fn repeat_timeout(&self) -> Option<Duration> {
+        self.repeat
+            .deadline()
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+    }
+
+    fn process_due_repeat(&mut self, qh: &QueueHandle<Self>) {
+        let now = Instant::now();
+        while let Some((time, key)) = self.repeat.take_due(now) {
+            self.repeat_key(time, key, qh);
+        }
+    }
+
+    /// Synthesize one repeated key press for a physically held key.
+    fn repeat_key(&mut self, time: u32, key: u32, qh: &QueueHandle<Self>) {
+        if !self.active || self.context_menu.is_some() {
+            return;
+        }
+        let Some(keysym) = self.current_keysym(key) else {
+            self.repeat.cancel();
+            return;
+        };
+        if is_modifier_keysym(keysym) {
+            return;
+        }
+        let modifiers = self.current_modifiers();
+        if modifiers.contains(Modifiers::CTRL)
+            || modifiers.contains(Modifiers::ALT)
+            || modifiers.contains(Modifiers::SUPER)
+        {
+            return;
+        }
+        if self.input_mode != InputMode::Normal
+            && !matches!(
+                keysym,
+                xkb::keysyms::KEY_BackSpace
+                    | xkb::keysyms::KEY_Up
+                    | xkb::keysyms::KEY_Down
+                    | xkb::keysyms::KEY_Left
+                    | xkb::keysyms::KEY_Right
+                    | xkb::keysyms::KEY_Tab
+            )
+        {
+            return;
+        }
+        let consumed = if self.is_sensitive() {
+            false
+        } else {
+            self.handle_key_press(time, key, qh)
+        };
+        if consumed {
+            self.suppressed_release.insert(key);
+        } else {
+            // If the composition ended while Backspace was held, the remaining
+            // repeats must continue deleting text in the application.
+            self.suppressed_release.remove(&key);
+            self.forward_key(
+                time,
+                key,
+                wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
+            );
+        }
     }
 
     /// Returns true when the key press was consumed by the input method.
@@ -1433,6 +2088,42 @@ impl State {
                 }
                 true
             }
+            xkb::keysyms::KEY_Up => {
+                if self.coordinator.is_empty() {
+                    return false;
+                }
+                if self.scroll_selection(-1) {
+                    self.update_popup(qh);
+                }
+                true
+            }
+            xkb::keysyms::KEY_Down => {
+                if self.coordinator.is_empty() {
+                    return false;
+                }
+                if self.scroll_selection(1) {
+                    self.update_popup(qh);
+                }
+                true
+            }
+            xkb::keysyms::KEY_Left => {
+                if self.coordinator.is_empty() {
+                    return false;
+                }
+                if self.page_candidates(-1) {
+                    self.update_popup(qh);
+                }
+                true
+            }
+            xkb::keysyms::KEY_Right => {
+                if self.coordinator.is_empty() {
+                    return false;
+                }
+                if self.page_candidates(1) {
+                    self.update_popup(qh);
+                }
+                true
+            }
             xkb::keysyms::KEY_Tab => {
                 if self.coordinator.candidates().len() <= 1 {
                     return false;
@@ -1454,12 +2145,14 @@ impl State {
                 if self.coordinator.is_empty() {
                     return false;
                 }
-                let index = (keysym - 0x31) as usize;
-                if self.coordinator.select(index) {
+                let (start, end) = self.display_page_bounds();
+                let local = (keysym - 0x31) as usize;
+                let index = start + local;
+                if index < end && self.coordinator.select(index) {
                     self.commit_selected();
                     true
                 } else {
-                    // Number past the candidate list: keep the text, then let
+                    // Number past the current page: keep the text, then let
                     // the digit reach the application normally.
                     if let Some(text) = self.coordinator.commit_pending() {
                         self.commit_text(text);
@@ -1468,7 +2161,7 @@ impl State {
                 }
             }
             _ => {
-                let japanese = self.slots.active_language() == LanguageId::JA;
+                let japanese = self.coordinator.assembly().contains(LanguageId::JA);
                 if let Some(ch) = char::from_u32(xkb::keysym_to_utf32(xkb::Keysym::new(keysym)))
                     .filter(|ch| ch.is_ascii_alphabetic() || (japanese && matches!(ch, '\'' | '-')))
                 {
@@ -1700,6 +2393,8 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 state.suppressed_release.clear();
                 state.pending_shift = None;
                 state.pending_modifiers = None;
+                state.pending_leader = None;
+                state.repeat.cancel();
                 state.destroy_popup();
                 println!("activated");
                 if state.keyboard_grab.is_none() {
@@ -1714,6 +2409,8 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 state.suppressed_release.clear();
                 state.pending_shift = None;
                 state.pending_modifiers = None;
+                state.pending_leader = None;
+                state.repeat.cancel();
                 state.shift_down = false;
                 state.shift_tap = false;
                 state.destroy_popup();
@@ -1750,10 +2447,13 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 }
                 if state.demo_pending && state.active {
                     state.demo_pending = false;
-                    let sample = match state.slots.active_language().as_str() {
-                        "zh" => "nihao",
-                        "ja" => "kani",
-                        _ => "hel",
+                    let assembly = state.coordinator.assembly();
+                    let sample = if assembly.contains(LanguageId::ZH) {
+                        "nihao"
+                    } else if assembly.contains(LanguageId::JA) {
+                        "kani"
+                    } else {
+                        "hel"
                     };
                     state.coordinator.push_text(sample);
                     state.update_preedit();
@@ -1833,62 +2533,110 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                             state.shift_tap = true;
                             if hold_shift {
                                 state.pending_shift = Some(PendingShift { time, key });
+                            } else {
+                                state.forward_key(
+                                    time,
+                                    key,
+                                    wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
+                                );
                             }
-                        } else if state.shift_down {
-                            // Shift was used as a modifier, so it is not a tap.
-                            state.shift_tap = false;
-                        }
-
-                        if !shift {
+                        } else {
+                            if state.shift_down {
+                                // Shift was used as a modifier, so it is not a tap.
+                                state.shift_tap = false;
+                            }
                             // A non-Shift key proves Shift was not a lone tap.
                             state.flush_pending_shift();
-                        }
 
-                        // Chord triggers are checked before normal handling so a
-                        // configured chord never leaks into the application.
-                        let chord = if state.mixed {
-                            None
-                        } else {
-                            keysym.and_then(|keysym| {
-                                state
-                                    .bindings
-                                    .resolve(&SlotTrigger::Chord {
-                                        keysym,
-                                        modifiers: state.current_modifiers(),
-                                    })
-                                    .map(|action| (keysym, action))
-                            })
-                        };
+                            let is_modifier = keysym.is_some_and(is_modifier_keysym);
+                            if !is_modifier {
+                                if let Some(leader) = state.pending_leader.take() {
+                                    let modifiers = state.current_modifiers();
+                                    let resolution = keysym.and_then(|keysym| {
+                                        state.resolve_leader_trigger(
+                                            leader.keysym,
+                                            keysym,
+                                            modifiers,
+                                        )
+                                    });
+                                    if let Some(resolution) = resolution {
+                                        state.suppressed_release.insert(leader.key);
+                                        state.suppressed_release.insert(key);
+                                        state.repeat.cancel();
+                                        match resolution {
+                                            LeaderTrigger::Mode(mode) => {
+                                                state.enter_mode(mode, qh);
+                                            }
+                                            LeaderTrigger::Profile(action) => {
+                                                state.apply_profile_action(action);
+                                            }
+                                            LeaderTrigger::Slot(action) => {
+                                                state.apply_slot_action(action);
+                                            }
+                                        }
+                                        if let Some(xkb_state) = &mut state.xkb_state {
+                                            xkb_state.update_key(
+                                                xkb_keycode(key),
+                                                xkb::KeyDirection::Down,
+                                            );
+                                        }
+                                        return;
+                                    }
+                                    // The leader was not followed by a matching key;
+                                    // replay its normal press before this key.
+                                    state.process_non_shift_key_press(leader.time, leader.key, qh);
+                                    state.repeat.cancel();
+                                }
 
-                        let consumed = if let Some((_, action)) = chord {
-                            state.suppressed_release.insert(key);
-                            state.apply_slot_action(action);
-                            true
-                        } else if shift {
-                            // In swallow mode the press is held back, not sent.
-                            hold_shift
-                        } else {
-                            let consumed = state.handle_key_press(time, key, qh);
-                            if consumed {
-                                // The application never saw the press, so it
-                                // must not see the matching release either.
-                                state.suppressed_release.insert(key);
+                                if keysym.is_some_and(|keysym| {
+                                    state.should_defer_leader(keysym, state.current_modifiers())
+                                }) {
+                                    state.pending_leader = Some(PendingLeader {
+                                        key,
+                                        time,
+                                        keysym: keysym.expect("checked above"),
+                                    });
+                                    state.repeat.cancel();
+                                    if let Some(xkb_state) = &mut state.xkb_state {
+                                        xkb_state
+                                            .update_key(xkb_keycode(key), xkb::KeyDirection::Down);
+                                    }
+                                    return;
+                                }
                             }
-                            consumed
-                        };
 
-                        if !consumed {
-                            state.forward_key(
-                                time,
-                                key,
-                                wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
-                            );
+                            state.process_non_shift_key_press(time, key, qh);
                         }
                         if let Some(xkb_state) = &mut state.xkb_state {
                             xkb_state.update_key(xkb_keycode(key), xkb::KeyDirection::Down);
                         }
                     }
                     WEnum::Value(wayland_client::protocol::wl_keyboard::KeyState::Released) => {
+                        if state
+                            .pending_leader
+                            .as_ref()
+                            .is_some_and(|leader| leader.key == key)
+                        {
+                            let leader = state.pending_leader.take().expect("leader is pending");
+                            state.repeat.release(key);
+                            state.process_non_shift_key_press(leader.time, leader.key, qh);
+                            state.repeat.release(key);
+                            if let Some(xkb_state) = &mut state.xkb_state {
+                                xkb_state.update_key(xkb_keycode(key), xkb::KeyDirection::Up);
+                            }
+                            if state.suppressed_release.remove(&key) {
+                                // The replayed press was consumed; swallow its release.
+                            } else {
+                                state.forward_key(
+                                    time,
+                                    key,
+                                    wayland_client::protocol::wl_keyboard::KeyState::Released
+                                        as u32,
+                                );
+                            }
+                            return;
+                        }
+                        state.repeat.release(key);
                         let shift = keysym.is_some_and(is_shift_keysym);
                         let shift_tap = shift && state.shift_down && state.shift_tap;
                         if shift {
@@ -1942,7 +2690,10 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                             xkb_state.update_key(xkb_keycode(key), xkb::KeyDirection::Up);
                         }
 
-                        if shift_tap && !state.mixed && state.input_mode == InputMode::Normal {
+                        if shift_tap
+                            && state.has_internal_switching()
+                            && state.input_mode == InputMode::Normal
+                        {
                             if let Some(action) = state
                                 .bindings
                                 .resolve(&SlotTrigger::ModifierTap(Modifier::Shift))
@@ -1973,7 +2724,12 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                     virtual_keyboard.modifiers(mods_depressed, mods_latched, mods_locked, group);
                 }
             }
-            zwp_input_method_keyboard_grab_v2::Event::RepeatInfo { .. } => {}
+            zwp_input_method_keyboard_grab_v2::Event::RepeatInfo { rate, delay } => {
+                state.repeat.configure(rate, delay);
+                if state.verbose {
+                    eprintln!("key repeat: rate={rate}, delay={delay}");
+                }
+            }
             _ => {}
         }
     }
@@ -2074,6 +2830,26 @@ fn is_shift_keysym(keysym: u32) -> bool {
     keysym == xkb::keysyms::KEY_Shift_L || keysym == xkb::keysyms::KEY_Shift_R
 }
 
+fn is_modifier_keysym(keysym: u32) -> bool {
+    matches!(
+        keysym,
+        xkb::keysyms::KEY_Shift_L
+            | xkb::keysyms::KEY_Shift_R
+            | xkb::keysyms::KEY_Control_L
+            | xkb::keysyms::KEY_Control_R
+            | xkb::keysyms::KEY_Alt_L
+            | xkb::keysyms::KEY_Alt_R
+            | xkb::keysyms::KEY_Super_L
+            | xkb::keysyms::KEY_Super_R
+            | xkb::keysyms::KEY_Meta_L
+            | xkb::keysyms::KEY_Meta_R
+            | xkb::keysyms::KEY_Hyper_L
+            | xkb::keysyms::KEY_Hyper_R
+            | xkb::keysyms::KEY_ISO_Level3_Shift
+            | xkb::keysyms::KEY_ISO_Level5_Shift
+    )
+}
+
 fn has_module(language: LanguageId) -> bool {
     matches!(language.as_str(), "zh" | "ja" | "en")
 }
@@ -2098,6 +2874,13 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                     PinyinMode::Full
                 };
                 let dictionary = load_pinyin_dictionary(&config.zh.pinyin.dictionary, &user_words);
+                if dictionary.is_empty() {
+                    eprintln!(
+                        "warning: pinyin is enabled but no packaged or personal dictionary \
+                         is available; install the Miuni data files or pass --pinyin-dict PATH"
+                    );
+                    continue;
+                }
                 modules.push(Box::new(PinyinModule::with_dictionary(mode, dictionary)));
             }
             "wubi" => {
@@ -2118,13 +2901,19 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                         }
                     }
                 } else {
-                    (*miuni_wubi::bundled_dictionary()).clone()
+                    match miuni_wubi::try_bundled_dictionary() {
+                        Ok(dictionary) => (*dictionary).clone(),
+                        Err(error) => {
+                            eprintln!("warning: {error}");
+                            Dictionary::new()
+                        }
+                    }
                 };
                 dictionary.merge_override(user_words.clone());
                 if dictionary.is_empty() {
                     eprintln!(
                         "warning: wubi is enabled but no table or personal entries exist; \
-                         pass --wubi-table PATH"
+                         install the Miuni data files or pass --wubi-table PATH"
                     );
                     continue;
                 }
@@ -2134,7 +2923,7 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                     if custom_table {
                         format!(" from {}", config.zh.wubi.table)
                     } else {
-                        " from bundled Shuishan dictionary".to_owned()
+                        " from installed Shuishan Wubi 98 dictionary".to_owned()
                     }
                 );
                 modules.push(Box::new(WubiModule::from_dictionary(
@@ -2149,8 +2938,13 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
 }
 
 fn load_pinyin_dictionary(path: &str, user_words: &Dictionary) -> Arc<Dictionary> {
-    let builtin = miuni_pinyin::builtin_dictionary();
-    let mut dictionary = (*builtin).clone();
+    let mut dictionary = match miuni_pinyin::try_builtin_dictionary() {
+        Ok(builtin) => (*builtin).clone(),
+        Err(error) => {
+            eprintln!("warning: {error}");
+            Dictionary::new()
+        }
+    };
     if !path.trim().is_empty() {
         match Dictionary::load(expand_tilde(path)) {
             Ok(extra) => {
@@ -2196,7 +2990,13 @@ fn build_modules(
                     RomajiStandard::parse(&config.ja.romaji_standard).unwrap_or_default();
                 let mut module = RomajiModule::with_options(standard, config.ja.katakana_on_shift);
                 let mut dictionary = if config.ja.dictionary.trim().is_empty() {
-                    miuni_romaji::bundled_dictionary()
+                    match miuni_romaji::try_bundled_dictionary() {
+                        Ok(dictionary) => dictionary,
+                        Err(error) => {
+                            eprintln!("warning: {error}");
+                            Arc::new(Dictionary::new())
+                        }
+                    }
                 } else {
                     match Dictionary::load(expand_tilde(&config.ja.dictionary)) {
                         Ok(mut dictionary) => {
@@ -2211,10 +3011,16 @@ fn build_modules(
                         Err(error) => {
                             eprintln!(
                                 "warning: cannot load Japanese dictionary {}: {error}; \
-                                 falling back to the bundled Mozc dictionary",
+                                 falling back to the installed Mozc dictionary",
                                 config.ja.dictionary
                             );
-                            miuni_romaji::bundled_dictionary()
+                            match miuni_romaji::try_bundled_dictionary() {
+                                Ok(dictionary) => dictionary,
+                                Err(fallback_error) => {
+                                    eprintln!("warning: {fallback_error}");
+                                    Arc::new(Dictionary::new())
+                                }
+                            }
                         }
                     }
                 };
@@ -2287,57 +3093,6 @@ fn parse_zh_schemes(spec: &str) -> Result<Vec<String>, String> {
     Ok(schemes)
 }
 
-fn parse_slot_languages(spec: &str) -> Result<[String; 3], String> {
-    let mut languages = Vec::new();
-    for part in spec.split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        // Validate eagerly so a typo fails before the daemon starts.
-        parse_language(part)?;
-        languages.push(part.to_ascii_lowercase());
-    }
-
-    if languages.is_empty() {
-        return Err("--slots needs at least one language".to_owned());
-    }
-    if languages.len() > 3 {
-        return Err("--slots accepts at most 3 languages".to_owned());
-    }
-
-    // Fewer than three is allowed; the missing slots mirror the last language.
-    while languages.len() < 3 {
-        let last = languages.last().expect("non-empty").clone();
-        languages.push(last);
-    }
-
-    Ok([
-        languages[0].clone(),
-        languages[1].clone(),
-        languages[2].clone(),
-    ])
-}
-
-fn slots_from_config(config: &Config) -> Result<SlotSet, String> {
-    let languages = &config.slots.languages;
-    Ok(SlotSet::new([
-        parse_language(&languages[0])?,
-        parse_language(&languages[1])?,
-        parse_language(&languages[2])?,
-    ]))
-}
-
-#[cfg(test)]
-fn parse_slots(spec: &str) -> Result<SlotSet, String> {
-    let languages = parse_slot_languages(spec)?;
-    Ok(SlotSet::new([
-        parse_language(&languages[0])?,
-        parse_language(&languages[1])?,
-        parse_language(&languages[2])?,
-    ]))
-}
-
 wayland_client::delegate_noop!(State: ignore wl_compositor::WlCompositor);
 wayland_client::delegate_noop!(State: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
@@ -2390,12 +3145,11 @@ fn print_help() {
     println!("usage: miuni-daemon [--config PATH] [--verbose] [--demo] [--slots a,b,c]");
     println!("Starts the Miuni input method on Wayland/niri.");
     println!();
-    println!("1+1+1 mode:");
-    println!("  --slots zh,ja,en            three independent single-language slots");
-    println!("  --slot-binding shift-tap=cycle          default: cycle a -> b -> c");
-    println!("  --slot-binding shift-tap=toggle:0,1     shift switches a <-> b");
-    println!("  --slot-binding ctrl+space=toggle:0,2    ctrl+space switches a <-> c");
-    println!("  --slot-binding alt+1=activate:1         jump to slot 1");
+    println!("Input modes (3 customizable modes, Ctrl+Space cycles 1 -> 2 -> 3):");
+    println!("  --slots zh,en,ja            languages for mode 1");
+    println!("  --mode-binding ctrl+space=cycle   default mode switch binding");
+    println!("  --slot-binding shift-tap=cycle    internal slot switch (1+1+1 / 2+1)");
+    println!("  --slot-binding alt+1=activate:1   jump to internal slot 1");
     println!();
     println!("Chinese:");
     println!("  --zh-scheme pinyin            full pinyin (default)");
@@ -2404,7 +3158,9 @@ fn print_help() {
     println!("  --double-pinyin               dual-key pinyin input");
     println!("  --shuangpin ziranma            natural-code double pinyin");
     println!("  --wubi 98                      wubi version (only 98)");
-    println!("  --wubi-table PATH              TSV code table (overrides bundled Shuishan table)");
+    println!(
+        "  --wubi-table PATH              TSV code table (overrides installed Shuishan table)"
+    );
     println!("  --pinyin-dict PATH             extra pinyin TSV dictionary");
     println!("  --traditional                  convert Chinese candidates to Traditional Chinese");
     println!("  --no-traditional               keep Simplified Chinese (default)");
@@ -2415,20 +3171,25 @@ fn print_help() {
     println!("  --kyujitai                     convert kanji candidates to old-style kyūjitai");
     println!("  --no-kyujitai                  keep shinjitai kanji (default)");
     println!(
-        "  --font PATH                    Chinese/fallback font (default: built-in MiSans + Lorchin Sans)"
+        "  --font PATH                    Chinese/fallback font (default: installed MiSans + Lorchin Sans)"
     );
     println!(
-        "  --ja-font PATH                 Japanese candidate font (default: built-in Noto Sans CJK JP + Lorchin Sans)"
+        "  --ja-font PATH                 Japanese candidate font (default: installed Noto Sans CJK JP + Lorchin Sans)"
     );
     println!();
-    println!("Assembly:");
-    println!("  --assembly slots|mixed         slots = 1+1+1, mixed = weighted languages");
-    println!("  --mixed zh:1.0,ja:0.8,en:1.2   enable mixed mode with weights");
+    println!("Mode 1 assembly (edit all three modes in config or settings):");
+    println!("  --assembly 1+1|1+1+1|2+1|mixed  mode 1 type (slots alias = 1+1+1)");
+    println!("  --mixed zh:1.0,ja:0.8,en:1.2   set mode 1 to mixed with weights");
+    println!("  2+1 uses --slots a,b,c: a+b are mixed, c is the alternate switched by Shift");
     println!("  --no-reload                    disable config/dictionary hot reload");
     println!();
     println!("U/V modes:");
-    println!("  --u-trigger SPEC               U mode key (default ctrl+u), e.g. alt+u or u");
-    println!("  --v-trigger SPEC               V mode key (default ctrl+v), e.g. alt+v or v");
+    println!(
+        "  --u-trigger SPEC               U mode key (default enter+u), e.g. ctrl+u, alt+u or u"
+    );
+    println!(
+        "  --v-trigger SPEC               V mode key (default enter+v), e.g. ctrl+v, alt+v or v"
+    );
     println!("  --no-u-mode / --no-v-mode      disable U or V mode");
     println!();
     println!("Personal dictionaries:");
@@ -2446,12 +3207,15 @@ fn print_help() {
     println!("  --print-config   print the effective configuration as JSON");
     println!("  --print-schema   print every settable option as JSON");
     println!("  MIUNI_CONFIG     environment override for the config file path");
+    println!("  MIUNI_DATA_DIR   directory containing packaged dictionaries (and fonts)");
+    println!("  MIUNI_FONT_DIR   directory containing packaged candidate fonts");
     println!();
     println!("--demo inserts a sample composition on activation for protocol testing.");
 }
 
 fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), String> {
     let mut bindings: Vec<String> = Vec::new();
+    let mut profile_bindings: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -2469,7 +3233,30 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
                 let value = args
                     .get(index)
                     .ok_or("--slots needs a value like zh,ja,en")?;
-                config.slots.languages = parse_slot_languages(value)?;
+                let mut languages: Vec<String> = value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                if languages.is_empty() {
+                    return Err("--slots needs at least one language".to_owned());
+                }
+                if languages.len() > 3 {
+                    return Err("--slots accepts at most 3 languages".to_owned());
+                }
+                for language in &languages {
+                    parse_language(language)?;
+                }
+                let pair = config.profiles.profiles[0].kind == "1+1";
+                if !pair {
+                    while languages.len() < 3 {
+                        languages.push(languages.last().expect("non-empty").clone());
+                    }
+                } else if languages.len() != 2 {
+                    return Err("1+1 mode --slots needs exactly two languages".to_owned());
+                }
+                config.profiles.profiles[0].languages = languages;
             }
             "--slot-binding" => {
                 index += 1;
@@ -2477,6 +3264,14 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
                     args.get(index)
                         .cloned()
                         .ok_or("--slot-binding needs <trigger>=<action>")?,
+                );
+            }
+            "--mode-binding" => {
+                index += 1;
+                profile_bindings.push(
+                    args.get(index)
+                        .cloned()
+                        .ok_or("--mode-binding needs <trigger>=<action>")?,
                 );
             }
             "--shift-tap" => {
@@ -2539,10 +3334,14 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
             "--no-kyujitai" | "--no-ja-kyujitai" => config.ja.kyujitai = false,
             "--assembly" => {
                 index += 1;
-                let value = args.get(index).ok_or("--assembly needs slots or mixed")?;
+                let value = args
+                    .get(index)
+                    .ok_or("--assembly needs 1+1, 1+1+1/slots, 2+1 or mixed")?;
                 match value.trim().to_ascii_lowercase().as_str() {
-                    "slots" | "1+1+1" => config.assembly.mode = "slots".to_owned(),
-                    "mixed" | "mix" => config.assembly.mode = "mixed".to_owned(),
+                    "1+1" => config.profiles.profiles[0].kind = "1+1".to_owned(),
+                    "slots" | "1+1+1" => config.profiles.profiles[0].kind = "1+1+1".to_owned(),
+                    "2+1" => config.profiles.profiles[0].kind = "2+1".to_owned(),
+                    "mixed" | "mix" => config.profiles.profiles[0].kind = "mixed".to_owned(),
                     other => return Err(format!("unknown assembly mode: {other}")),
                 }
             }
@@ -2560,8 +3359,8 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
                 if members.is_empty() {
                     return Err("--mixed needs at least one language".to_owned());
                 }
-                config.assembly.mode = "mixed".to_owned();
-                config.assembly.members = members;
+                config.profiles.profiles[0].kind = "mixed".to_owned();
+                config.profiles.profiles[0].languages = members;
             }
             "--no-reload" => config.reload.enabled = false,
             "--u-trigger" => {
@@ -2610,6 +3409,9 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
     }
     if !bindings.is_empty() {
         config.slots.bindings = bindings;
+    }
+    if !profile_bindings.is_empty() {
+        config.profiles.bindings = profile_bindings;
     }
     Ok(())
 }
@@ -2689,44 +3491,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (None, _) => println!("config: built-in defaults"),
     }
 
-    let mixed = config.assembly.mode == "mixed";
-    let mut slots = slots_from_config(&config)?;
-    if !mixed && !has_module(slots.active_language()) {
-        match slots
-            .slots()
-            .iter()
-            .position(|language| has_module(*language))
-        {
-            Some(index) => {
-                slots.activate(index)?;
-                eprintln!(
-                    "notice: active slot has no module; starting on slot {index} ({})",
-                    slots.active_language()
-                );
-            }
-            None => {
-                eprintln!(
-                    "notice: no module for any configured slot; falling back to en,en,en for this build"
-                );
-                slots = SlotSet::new([LanguageId::EN; 3]);
-            }
+    let configured_languages = active_languages(&config);
+    if !configured_languages
+        .iter()
+        .any(|language| has_module(*language))
+    {
+        eprintln!("notice: no module for any configured mode language; falling back to English");
+        for profile in &mut config.profiles.profiles {
+            profile.kind = "1+1+1".to_owned();
+            profile.languages = vec!["en".to_owned(), "en".to_owned(), "en".to_owned()];
         }
     }
+    let profiles = profiles_from_config(&config)?;
     let bindings = SlotBindings::parse(&config.slots.bindings)?;
-
-    if mixed {
-        let members: Vec<String> = config
-            .assembly_members()
-            .unwrap_or_default()
-            .iter()
-            .map(|slot| format!("{}:{}", slot.language, slot.weight))
-            .collect();
-        println!("assembly: mixed {}", members.join(" + "));
-        for language in active_languages(&config, &slots) {
-            if !has_module(language) {
-                eprintln!("warning: no module for {language} in mixed assembly");
-            }
+    for (index, profile) in profiles.iter().enumerate() {
+        println!(
+            "mode {}: {} [{}]",
+            index + 1,
+            profile.kind.as_str(),
+            profile
+                .languages
+                .iter()
+                .map(|language| language.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    for language in active_languages(&config) {
+        if !has_module(language) {
+            eprintln!("warning: no module for {language} in configured modes");
         }
+    }
+    if config
+        .profiles
+        .bindings
+        .iter()
+        .any(|spec| spec.contains("ctrl+space"))
+    {
+        println!("Ctrl+Space: cycle mode 1 -> 2 -> 3");
     }
     println!(
         "zh: {:?} double-pinyin={} ({}) traditional={} | ja: {} katakana-on-shift={} kyujitai={}",
@@ -2745,22 +3547,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display = conn.display();
     let _registry = display.get_registry(&qh, ());
 
-    let mut state = State::new(config, config_path, args.clone(), slots, bindings)?;
+    let mut state = State::new(config, config_path, args.clone(), bindings)?;
     event_queue.roundtrip(&mut state)?;
     state.initialize(&qh)?;
 
-    let slots = state.slots.slots();
     println!(
-        "Miuni ready. slots: {} | {} | {} (active {})",
-        slots[0],
-        slots[1],
-        slots[2],
-        state.slots.active_language()
+        "Miuni ready. mode {}/{}: {} active {} (Ctrl+Space cycles modes)",
+        state.profile_active + 1,
+        PROFILE_COUNT,
+        state.current_kind().as_str(),
+        state.active_slot_label()
     );
-    for binding in state.bindings.bindings() {
-        println!("  {:?} -> {:?}", binding.trigger, binding.action);
+    for binding in state.profile_bindings.bindings() {
+        println!("  mode {:?} -> {:?}", binding.trigger, binding.action);
     }
-    println!("Space: complete/commit, Tab: next candidate, Enter: raw commit, Esc: cancel");
+    for binding in state.bindings.bindings() {
+        println!("  slot {:?} -> {:?}", binding.trigger, binding.action);
+    }
+    println!(
+        "Space: complete/commit, Up/Down: select candidate, Left/Right: page, \
+         Tab: next candidate, Enter: raw commit, Esc: cancel"
+    );
     println!("shift-tap mode: {:?}", state.shift_tap_mode);
     for (label, renderer, fallback) in [
         (
@@ -2784,8 +3591,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    while !state.quit {
-        event_queue.blocking_dispatch(&mut state)?;
+    loop {
+        event_queue.flush()?;
+        event_queue.dispatch_pending(&mut state)?;
+        state.process_due_repeat(&qh);
+        event_queue.flush()?;
+        if state.quit {
+            break;
+        }
+
+        let timeout = state.repeat_timeout().map_or(-1, |duration| {
+            let millis = duration.as_micros().div_ceil(1_000);
+            i32::try_from(millis).unwrap_or(i32::MAX)
+        });
+        let Some(guard) = event_queue.prepare_read() else {
+            continue;
+        };
+        let mut fds = libc::pollfd {
+            fd: guard.connection_fd().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // Safety: `fds` is a valid pointer to one initialized pollfd.
+        let ready = unsafe { libc::poll(&mut fds, 1, timeout) };
+        if ready > 0 {
+            match guard.read() {
+                Ok(_) => {}
+                Err(wayland_client::backend::WaylandError::Io(error))
+                    if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error.into()),
+            }
+        } else if ready < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error.into());
+            }
+        }
     }
 
     Ok(())
@@ -2861,19 +3702,31 @@ mod tests {
         assert_eq!(State::map_content_purpose(5), ContentPurpose::Url);
     }
 
+    fn test_config_for(language: &str) -> Config {
+        let mut config = Config::default();
+        for profile in &mut config.profiles.profiles {
+            profile.kind = "1+1+1".to_owned();
+            profile.languages = vec![language.to_owned(); 3];
+        }
+        config
+    }
+
     #[test]
-    fn slots_parse_and_pad() {
-        let slots = parse_slots("zh,ja,en").expect("valid slots");
+    fn profile_languages_map_to_internal_slots() {
+        let mut config = Config::default();
+        config.profiles.profiles[0] = miuni_config::ProfileConfig {
+            kind: "1+1".to_owned(),
+            languages: vec!["zh".to_owned(), "en".to_owned()],
+        };
+        let profiles = profiles_from_config(&config).expect("profiles");
         assert_eq!(
-            slots.slots(),
-            &[LanguageId::ZH, LanguageId::JA, LanguageId::EN]
+            slots_for_profile(&profiles[0]).slots(),
+            &[LanguageId::ZH, LanguageId::EN, LanguageId::EN]
         );
-
-        let padded = parse_slots("ko").expect("valid slots");
-        assert_eq!(padded.slots(), &[LanguageId("ko"); 3]);
-
-        assert!(parse_slots("zh,ja,en,ko").is_err());
-        assert!(parse_slots("xx").is_err());
+        assert_eq!(
+            active_languages(&config),
+            vec![LanguageId::ZH, LanguageId::EN, LanguageId::JA,]
+        );
     }
 
     #[test]
@@ -2895,14 +3748,8 @@ mod tests {
 
     #[test]
     fn sensitive_hint_disables_composition() {
-        let mut state = State::new(
-            Config::default(),
-            None,
-            Vec::new(),
-            SlotSet::new([LanguageId::EN; 3]),
-            SlotBindings::default(),
-        )
-        .expect("state");
+        let mut state = State::new(Config::default(), None, Vec::new(), SlotBindings::default())
+            .expect("state");
         assert!(!state.is_sensitive());
         state.content_hint = HINT_SENSITIVE;
         assert!(state.is_sensitive());
@@ -2982,30 +3829,124 @@ mod tests {
     }
 
     #[test]
-    fn mixed_mode_builds_all_three_modules_and_weighted_assembly() {
+    fn mixed_profile_builds_all_three_modules_and_weighted_assembly() {
         let mut config = Config::default();
-        config.assembly.mode = "mixed".to_owned();
-        config.assembly.members = vec![
-            "zh:1.0".to_owned(),
-            "ja:0.8".to_owned(),
-            "en:1.2".to_owned(),
-        ];
-        let slots = SlotSet::new([LanguageId::EN; 3]);
+        config.profiles.profiles[0] = miuni_config::ProfileConfig {
+            kind: "mixed".to_owned(),
+            languages: vec![
+                "zh:1.0".to_owned(),
+                "ja:0.8".to_owned(),
+                "en:1.2".to_owned(),
+            ],
+        };
         assert_eq!(
-            active_languages(&config, &slots),
+            active_languages(&config),
             vec![LanguageId::ZH, LanguageId::JA, LanguageId::EN]
         );
-        let mut coordinator =
-            coordinator_for(&config, &slots, &UserDictStore::default()).expect("mixed coordinator");
+        let mut coordinator = coordinator_for_profile(&config, &UserDictStore::default(), 0, 0)
+            .expect("mixed coordinator");
         assert_eq!(coordinator.assembly().weight_of(LanguageId::JA), Some(0.8));
         coordinator.push_text("wohello");
         assert_eq!(coordinator.selected_surface().as_deref(), Some("我hello"));
     }
 
     #[test]
+    fn pair_mode_assembly_switches_between_pair_and_single() {
+        let config = Config::default();
+        let pair = config.profile_assembly(1, 0).expect("pair assembly");
+        assert_eq!(
+            pair.languages().collect::<Vec<_>>(),
+            vec![LanguageId::ZH, LanguageId::EN]
+        );
+        assert_eq!(pair.weight_of(LanguageId::EN), Some(1.2));
+
+        let single = config.profile_assembly(1, 1).expect("single assembly");
+        assert_eq!(single.languages().collect::<Vec<_>>(), vec![LanguageId::JA]);
+
+        assert_eq!(apply_pair_slot_action(0, SlotAction::Cycle), Ok(1));
+        assert_eq!(apply_pair_slot_action(1, SlotAction::Cycle), Ok(0));
+        assert_eq!(
+            apply_pair_slot_action(
+                0,
+                SlotAction::Toggle {
+                    first: 0,
+                    second: 1
+                }
+            ),
+            Ok(1)
+        );
+        assert_eq!(apply_pair_slot_action(1, SlotAction::Activate(0)), Ok(0));
+        assert_eq!(
+            apply_pair_slot_action(0, SlotAction::Activate(2)),
+            Err(SlotConfigError::InvalidSlot(2))
+        );
+    }
+
+    #[test]
+    fn pair_mode_coordinator_mixes_pair_and_switches_to_single() {
+        let config = Config::default();
+        let mut coordinator = coordinator_for_profile(&config, &UserDictStore::default(), 1, 0)
+            .expect("pair coordinator");
+        coordinator.push_text("wohello");
+        assert_eq!(coordinator.selected_surface().as_deref(), Some("我hello"));
+
+        coordinator.clear();
+        coordinator.set_assembly(config.profile_assembly(1, 1).expect("single assembly"));
+        coordinator.push_text("kani");
+        assert!(coordinator.selected_surface().is_some());
+        assert_ne!(coordinator.selected_surface().as_deref(), Some("kani"));
+    }
+
+    #[test]
+    fn ctrl_space_cycles_three_modes() {
+        let config = test_config_for("en");
+        let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
+        let action = state
+            .profile_bindings
+            .resolve(&SlotTrigger::Chord {
+                keysym: xkb::keysyms::KEY_space,
+                modifiers: Modifiers::CTRL,
+            })
+            .expect("ctrl+space cycle");
+        assert_eq!(state.profile_active, 0);
+        state.apply_profile_action(action);
+        assert_eq!(state.profile_active, 1);
+        state.apply_profile_action(action);
+        assert_eq!(state.profile_active, 2);
+        state.apply_profile_action(action);
+        assert_eq!(state.profile_active, 0);
+    }
+
+    #[test]
     fn mode_bindings_default_and_single_key() {
         let mut config = Config::default();
         let bindings = ModeBindings::from_config(&config).expect("defaults");
+        assert!(bindings.uses_leader(xkb::keysyms::KEY_Return, Modifiers::NONE));
+        assert_eq!(
+            bindings.resolve_leader(xkb::keysyms::KEY_Return, u32::from(b'u'), Modifiers::NONE),
+            Some(InputMode::U)
+        );
+        assert_eq!(
+            bindings.resolve_leader(xkb::keysyms::KEY_Return, u32::from(b'U'), Modifiers::NONE),
+            Some(InputMode::U)
+        );
+        assert_eq!(
+            bindings.resolve_leader(xkb::keysyms::KEY_Return, u32::from(b'v'), Modifiers::NONE),
+            Some(InputMode::V)
+        );
+        assert_eq!(
+            bindings.resolve_leader(xkb::keysyms::KEY_Return, u32::from(b'u'), Modifiers::CTRL),
+            None
+        );
+        assert_eq!(
+            bindings.resolve(u32::from(b'u'), Modifiers::CTRL, false),
+            None
+        );
+
+        config.modes.u.trigger = "ctrl+u".to_owned();
+        config.modes.v.trigger = "ctrl+v".to_owned();
+        let bindings = ModeBindings::from_config(&config).expect("ctrl chords");
         assert_eq!(
             bindings.resolve(u32::from(b'u'), Modifiers::CTRL, false),
             Some(InputMode::U)
@@ -3017,10 +3958,6 @@ mod tests {
         assert_eq!(
             bindings.resolve(u32::from(b'v'), Modifiers::CTRL, false),
             Some(InputMode::V)
-        );
-        assert_eq!(
-            bindings.resolve(u32::from(b'u'), Modifiers::NONE, true),
-            None
         );
 
         config.modes.u.trigger = "u".to_owned();
@@ -3048,10 +3985,9 @@ mod tests {
         let path = directory.path().join("config.toml");
         std::fs::write(&path, "[slots]\nshift_tap = \"forward\"\n").expect("write");
         let config = Config::load_file(&path).expect("load");
-        let slots = slots_from_config(&config).expect("slots");
         let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
         let mut state =
-            State::new(config, Some(path.clone()), Vec::new(), slots, bindings).expect("state");
+            State::new(config, Some(path.clone()), Vec::new(), bindings).expect("state");
         assert_eq!(state.shift_tap_mode, ShiftTapMode::Forward);
 
         // Different length guarantees a different mtime stamp even on
@@ -3066,11 +4002,10 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("ja.tsv");
         std::fs::write(&path, "かに\t蟹\t100\nかんじ\t漢字\t200\n").expect("write");
-        let mut config = Config::default();
+        let mut config = test_config_for("ja");
         config.ja.dictionary = path.display().to_string();
-        let slots = SlotSet::new([LanguageId::JA; 3]);
         let mut coordinator =
-            coordinator_for(&config, &slots, &UserDictStore::default()).expect("coordinator");
+            coordinator_for_profile(&config, &UserDictStore::default(), 0, 0).expect("coordinator");
         coordinator.push_text("kani");
         assert_eq!(coordinator.selected_surface().as_deref(), Some("蟹"));
         coordinator.clear();
@@ -3085,20 +4020,18 @@ mod tests {
         store.ensure("personal", "zh").expect("create");
         store.add("personal", "nihao", "自定义", 1).expect("add");
 
-        let config = Config::default();
-        let slots = SlotSet::new([LanguageId::ZH; 3]);
-        let mut coordinator = coordinator_for(&config, &slots, &store).expect("coordinator");
+        let config = test_config_for("zh");
+        let mut coordinator = coordinator_for_profile(&config, &store, 0, 0).expect("coordinator");
         coordinator.push_text("nihao");
         assert_eq!(coordinator.selected_surface().as_deref(), Some("自定义"));
     }
 
     #[test]
     fn context_menu_labels_and_row_math() {
-        let mut config = Config::default();
+        let mut config = test_config_for("en");
         config.user_dict.enabled = false;
-        let slots = SlotSet::new([LanguageId::EN; 3]);
         let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
-        let mut state = State::new(config, None, Vec::new(), slots, bindings).expect("state");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
         state.context_menu = Some(ContextMenu {
             candidate: "你好".to_owned(),
             selected: 1,
@@ -3119,11 +4052,10 @@ mod tests {
 
     #[test]
     fn wheel_selection_moves_and_clamps() {
-        let mut config = Config::default();
+        let mut config = test_config_for("en");
         config.user_dict.enabled = false;
-        let slots = SlotSet::new([LanguageId::EN; 3]);
         let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
-        let mut state = State::new(config, None, Vec::new(), slots, bindings).expect("state");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
 
         state.context_menu = Some(ContextMenu {
             candidate: "你好".to_owned(),
@@ -3149,14 +4081,102 @@ mod tests {
     }
 
     #[test]
+    fn key_repeat_follows_delay_and_rate_and_stops_on_release() {
+        let mut repeat = KeyRepeat::default();
+        let start = Instant::now();
+        // Disabled until repeat_info arrives.
+        repeat.press(100, 14, start);
+        assert!(repeat.deadline().is_none());
+        assert!(repeat.take_due(start + Duration::from_secs(1)).is_none());
+
+        repeat.configure(20, 500);
+        repeat.press(100, 14, start);
+        assert_eq!(repeat.deadline(), Some(start + Duration::from_millis(500)));
+        assert!(
+            repeat
+                .take_due(start + Duration::from_millis(499))
+                .is_none()
+        );
+        assert_eq!(
+            repeat.take_due(start + Duration::from_millis(500)),
+            Some((100, 14))
+        );
+        assert_eq!(repeat.take_due(start + Duration::from_millis(549)), None);
+        assert_eq!(
+            repeat.take_due(start + Duration::from_millis(550)),
+            Some((100, 14))
+        );
+
+        repeat.release(15);
+        assert!(repeat.deadline().is_some());
+        repeat.release(14);
+        assert!(repeat.deadline().is_none());
+
+        repeat.configure(0, 500);
+        repeat.press(100, 14, start);
+        assert!(repeat.deadline().is_none());
+    }
+
+    #[test]
+    fn candidate_paging_math_handles_edges() {
+        assert_eq!(candidate_page_bounds(0, 0, 5), (0, 0));
+        assert_eq!(candidate_page_bounds(8, 0, 5), (0, 5));
+        assert_eq!(candidate_page_bounds(8, 5, 5), (5, 8));
+        assert_eq!(candidate_page_bounds(8, 99, 5), (5, 8));
+        assert_eq!(candidate_page_target(8, 0, 5, 1), Some(5));
+        assert_eq!(candidate_page_target(8, 0, 5, -1), None);
+        assert_eq!(candidate_page_target(8, 5, 5, 1), None);
+        assert_eq!(candidate_page_target(8, 7, 5, -1), Some(0));
+        assert_eq!(candidate_page_target(0, 0, 5, 1), None);
+    }
+
+    #[test]
+    fn mode_candidates_page_and_select_with_arrows() {
+        let mut config = test_config_for("en");
+        config.user_dict.enabled = false;
+        config.candidates.page_size = 2;
+        let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
+        state.input_mode = InputMode::V;
+        state.mode_candidates = vec![
+            "①".to_owned(),
+            "②".to_owned(),
+            "③".to_owned(),
+            "④".to_owned(),
+            "⑤".to_owned(),
+        ];
+        state.mode_selected = 0;
+        assert_eq!(state.display_candidates(), vec!["①", "②"]);
+        assert_eq!(state.display_selected(), 0);
+
+        assert!(state.scroll_selection(1));
+        assert_eq!(state.display_selected(), 1);
+        assert!(state.scroll_selection(1));
+        assert_eq!(state.mode_selected, 2);
+        assert_eq!(state.display_candidates(), vec!["③", "④"]);
+        assert_eq!(state.display_selected(), 0);
+
+        assert!(state.page_candidates(-1));
+        assert_eq!(state.mode_selected, 0);
+        assert_eq!(state.display_candidates(), vec!["①", "②"]);
+        assert!(!state.page_candidates(-1));
+
+        assert!(state.page_candidates(1));
+        assert_eq!(state.mode_selected, 2);
+        assert!(state.page_candidates(1));
+        assert_eq!(state.mode_selected, 4);
+        assert_eq!(state.display_candidates(), vec!["⑤"]);
+        assert!(!state.page_candidates(1));
+    }
+
+    #[test]
     fn system_words_are_protected_from_personal_actions() {
         let directory = tempfile::tempdir().expect("tempdir");
-        let mut config = Config::default();
+        let mut config = test_config_for("zh");
         config.user_dict.dir = directory.path().display().to_string();
         config.user_dict.default = "personal".to_owned();
-        let slots = SlotSet::new([LanguageId::ZH; 3]);
         let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
-        let mut state = State::new(config, None, Vec::new(), slots, bindings).expect("state");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
 
         state.apply_candidate_action("你好", CandidateAction::Promote);
         assert!(!state.user_store.contains_surface("你好"));
@@ -3181,11 +4201,10 @@ mod tests {
 
     #[test]
     fn traditional_chinese_switch_converts_candidates() {
-        let mut config = Config::default();
+        let mut config = test_config_for("zh");
         config.zh.traditional = true;
-        let slots = SlotSet::new([LanguageId::ZH; 3]);
         let mut coordinator =
-            coordinator_for(&config, &slots, &UserDictStore::default()).expect("coordinator");
+            coordinator_for_profile(&config, &UserDictStore::default(), 0, 0).expect("coordinator");
 
         coordinator.push_text("zhongguo");
         assert_eq!(coordinator.selected_surface().as_deref(), Some("中國"));
@@ -3200,18 +4219,17 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("ja.tsv");
         std::fs::write(&path, "がっこう\t学校\t100\n").expect("write");
-        let mut config = Config::default();
+        let mut config = test_config_for("ja");
         config.ja.dictionary = path.display().to_string();
-        let slots = SlotSet::new([LanguageId::JA; 3]);
 
         let mut plain =
-            coordinator_for(&config, &slots, &UserDictStore::default()).expect("coordinator");
+            coordinator_for_profile(&config, &UserDictStore::default(), 0, 0).expect("coordinator");
         plain.push_text("gakkou");
         assert_eq!(plain.selected_surface().as_deref(), Some("学校"));
 
         config.ja.kyujitai = true;
         let mut old =
-            coordinator_for(&config, &slots, &UserDictStore::default()).expect("coordinator");
+            coordinator_for_profile(&config, &UserDictStore::default(), 0, 0).expect("coordinator");
         old.push_text("gakkou");
         assert_eq!(old.selected_surface().as_deref(), Some("學校"));
     }

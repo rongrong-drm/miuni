@@ -10,7 +10,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="u_group">
         <property name="title" translatable="yes">U 模式</property>
-        <property name="description" translatable="yes">输入 Unicode 码位，例如 Ctrl+U 后输入 4e00。</property>
+        <property name="description" translatable="yes">输入 Unicode 码位，例如按住 Enter 再按 U，然后输入 4e00。</property>
         <child>
           <object class="AdwSwitchRow" id="u_enabled_row"></object>
         </child>

@@ -399,13 +399,14 @@ pub fn render_candidates_styled(
 
 /// A rasterizing font used for CJK candidate text.
 ///
-/// Missing code points fall back to the bundled Lorchin Sans (落尘无衬)
+/// Missing code points fall back to the installed Lorchin Sans (落尘无衬)
 /// P0/P2 fonts before the primary face's `.notdef` is used.
 pub struct FontRenderer {
     font: fontdue::Font,
     fallbacks: Vec<std::sync::Arc<fontdue::Font>>,
     collection_index: u32,
     path: std::path::PathBuf,
+    bundled: bool,
 }
 
 impl std::fmt::Debug for FontRenderer {
@@ -417,19 +418,14 @@ impl std::fmt::Debug for FontRenderer {
     }
 }
 
-/// Fonts shipped with Miuni. `miuni-ui` embeds them so the candidate popup
-/// never depends on a system font lookup. Explicit paths and env overrides
-/// still win; the system list below is only a fallback.
-const BUNDLED_MISANS: &[u8] = include_bytes!("../../../data/fonts/MiSans-Medium.ttf");
-const BUNDLED_NOTO_CJK: &[u8] = include_bytes!("../../../data/fonts/NotoSansCJKjp-Regular.otf");
-const BUNDLED_LORCHIN_P0: &[u8] =
-    include_bytes!("../../../data/fonts/LorchinSansP0_merge_glyphs.ttf");
-const BUNDLED_LORCHIN_P2: &[u8] =
-    include_bytes!("../../../data/fonts/LorchinSansP2_merge_glyphs.ttf");
-const BUNDLED_MISANS_PATH: &str = "<built-in>/MiSans-Medium.ttf";
-const BUNDLED_NOTO_CJK_PATH: &str = "<built-in>/NotoSansCJKjp-Regular.otf";
-const BUNDLED_LORCHIN_P0_PATH: &str = "<built-in>/LorchinSansP0_merge_glyphs.ttf";
-const BUNDLED_LORCHIN_P2_PATH: &str = "<built-in>/LorchinSansP2_merge_glyphs.ttf";
+/// Fonts installed with Miuni. They are read from the package data directory
+/// at runtime (see [`miuni_data::font_path`]) instead of being compiled into
+/// the binary. Explicit paths and env overrides still win; the system list
+/// below is only a fallback.
+const BUNDLED_MISANS_FILE: &str = "MiSans-Medium.ttf";
+const BUNDLED_NOTO_CJK_FILE: &str = "NotoSansCJKjp-Regular.otf";
+const BUNDLED_LORCHIN_P0_FILE: &str = "LorchinSansP0_merge_glyphs.ttf";
+const BUNDLED_LORCHIN_P2_FILE: &str = "LorchinSansP2_merge_glyphs.ttf";
 
 const CHINESE_FONTS: &[&str] = &[
     "/usr/share/fonts/TTF/MiSans-Medium.ttf",
@@ -473,6 +469,14 @@ impl FontRenderer {
     }
 
     fn load_preferred(path: impl AsRef<std::path::Path>, preferred: &[u32]) -> Option<Self> {
+        Self::load_preferred_with_source(path, preferred, false)
+    }
+
+    fn load_preferred_with_source(
+        path: impl AsRef<std::path::Path>,
+        preferred: &[u32],
+        bundled: bool,
+    ) -> Option<Self> {
         let path = path.as_ref();
         let bytes = std::fs::read(path).ok()?;
         let indices: &[u32] = if path
@@ -483,7 +487,7 @@ impl FontRenderer {
         } else {
             &[0]
         };
-        Self::from_bytes(&bytes, indices, path)
+        Self::from_bytes(&bytes, indices, path, bundled)
     }
 
     fn parse_font(bytes: &[u8], collection_index: u32) -> Option<fontdue::Font> {
@@ -499,13 +503,14 @@ impl FontRenderer {
         use std::sync::{Arc, OnceLock};
         static FALLBACKS: OnceLock<Vec<Arc<fontdue::Font>>> = OnceLock::new();
         FALLBACKS.get_or_init(|| {
-            [
-                (BUNDLED_LORCHIN_P0, BUNDLED_LORCHIN_P0_PATH),
-                (BUNDLED_LORCHIN_P2, BUNDLED_LORCHIN_P2_PATH),
-            ]
-            .into_iter()
-            .filter_map(|(bytes, _path)| Self::parse_font(bytes, 0).map(Arc::new))
-            .collect()
+            [BUNDLED_LORCHIN_P0_FILE, BUNDLED_LORCHIN_P2_FILE]
+                .into_iter()
+                .filter_map(|file| {
+                    let path = miuni_data::font_path(file).ok()?;
+                    let bytes = std::fs::read(&path).ok()?;
+                    Self::parse_font(&bytes, 0).map(Arc::new)
+                })
+                .collect()
         })
     }
 
@@ -513,6 +518,7 @@ impl FontRenderer {
         bytes: &[u8],
         indices: &[u32],
         path: impl AsRef<std::path::Path>,
+        bundled: bool,
     ) -> Option<Self> {
         for &collection_index in indices {
             if let Some(font) = Self::parse_font(bytes, collection_index) {
@@ -521,38 +527,35 @@ impl FontRenderer {
                     fallbacks: Self::bundled_fallbacks().to_vec(),
                     collection_index,
                     path: path.as_ref().to_path_buf(),
+                    bundled,
                 });
             }
         }
         None
     }
 
-    /// Load the font embedded in the binary for `role`.
+    /// Load the default font installed for `role`.
     ///
-    /// Chinese uses MiSans Medium; Japanese uses the bundled Noto Sans CJK JP
-    /// single-face OTF.
+    /// Chinese uses MiSans Medium; Japanese uses the Noto Sans CJK JP
+    /// single-face OTF. The file is located in the package font directory
+    /// (`/usr/share/fonts/miuni` or a development checkout's `data/fonts`).
     pub fn load_bundled(role: FontRole) -> Option<Self> {
-        match role {
-            FontRole::Chinese => Self::from_bytes(
-                BUNDLED_MISANS,
-                &[0],
-                std::path::Path::new(BUNDLED_MISANS_PATH),
-            ),
-            FontRole::Japanese => Self::from_bytes(
-                BUNDLED_NOTO_CJK,
-                &[0],
-                std::path::Path::new(BUNDLED_NOTO_CJK_PATH),
-            ),
-        }
+        let file = match role {
+            FontRole::Chinese => BUNDLED_MISANS_FILE,
+            FontRole::Japanese => BUNDLED_NOTO_CJK_FILE,
+        };
+        let path = miuni_data::font_path(file).ok()?;
+        Self::load_preferred_with_source(path, &[0], true)
     }
 
-    /// True when this renderer came from the fonts compiled into the binary.
+    /// True when this renderer came from the font directory installed with
+    /// Miuni rather than an explicit override or another system font.
     pub fn is_bundled(&self) -> bool {
-        self.path.starts_with("<built-in>")
+        self.bundled
     }
 
     /// Try an explicit path, then the role-specific environment variable, then
-    /// the font bundled into the binary, then common Linux fonts as a fallback.
+    /// the installed default font, then common Linux fonts as a fallback.
     ///
     /// `MIUNI_FONT` remains the Chinese/fallback override; `MIUNI_JA_FONT` is
     /// the Japanese override. Explicit configuration paths win over both.

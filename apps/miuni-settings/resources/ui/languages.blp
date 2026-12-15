@@ -4,47 +4,63 @@ using Adw 1;
 translation-domain "miuni-settings";
 
 template $MiuniLanguagesPage : Adw.PreferencesPage {
-  Adw.PreferencesGroup slots_group {
-    title: _("槽位");
-    description: _("三个独立槽位按轮换顺序排列；mixed 模式下由加权成员接管。");
+  Adw.PreferencesGroup profiles_group {
+    title: _("输入模式");
+    description: _("Ctrl+Space 在模式 1 / 2 / 3 之间循环切换。每种模式可选择 1+1、1+1+1、2+1 或 mixed，并自定义语言与权重。");
 
-    Adw.ComboRow slot_0 {
-      title: _("槽位 1");
+    Adw.ComboRow profile_1_kind {
+      title: _("模式 1 类型");
     }
-    Adw.ComboRow slot_1 {
-      title: _("槽位 2");
+    Adw.EntryRow profile_1_languages {
+      title: _("模式 1 语言与权重");
     }
-    Adw.ComboRow slot_2 {
-      title: _("槽位 3");
+    Adw.ComboRow profile_2_kind {
+      title: _("模式 2 类型");
+    }
+    Adw.EntryRow profile_2_languages {
+      title: _("模式 2 语言与权重");
+    }
+    Adw.ComboRow profile_3_kind {
+      title: _("模式 3 类型");
+    }
+    Adw.EntryRow profile_3_languages {
+      title: _("模式 3 语言与权重");
     }
 
     Adw.ComboRow shift_tap_row {
     }
   }
 
-  Adw.PreferencesGroup assembly_group {
-    title: _("拼装");
+  Adw.PreferencesGroup mode_bindings_group {
+    title: _("模式切换按键");
+    description: _("格式 trigger=action，例如 ctrl+space=cycle、alt+1=activate:1。");
 
-    Adw.ComboRow assembly_mode_row {
-    }
-
-    Adw.EntryRow members_row {
+    Adw.ExpanderRow mode_bindings_row {
+      title: _("模式切换绑定");
+      subtitle: "";
+      [suffix]
+      Button add_mode_binding_button {
+        icon-name: "list-add-symbolic";
+        styles ["flat"]
+        valign: center;
+        tooltip-text: _("添加模式切换绑定");
+      }
     }
   }
 
   Adw.PreferencesGroup bindings_group {
-    title: _("切换按键");
-    description: _("格式 trigger=action，例如 shift-tap=cycle、ctrl+space=toggle:0,2。");
+    title: _("模式内部槽位切换按键");
+    description: _("1+1+1 与 2+1 模式内部使用，格式 trigger=action，例如 shift-tap=cycle、alt+1=activate:1。");
 
     Adw.ExpanderRow bindings_row {
-      title: _("绑定列表");
+      title: _("槽位切换绑定");
       subtitle: "";
       [suffix]
       Button add_binding_button {
         icon-name: "list-add-symbolic";
         styles ["flat"]
         valign: center;
-        tooltip-text: _("添加绑定");
+        tooltip-text: _("添加槽位切换绑定");
       }
     }
   }

@@ -114,16 +114,23 @@ pub enum SlotTrigger {
     ModifierTap(Modifier),
     /// A chord such as `ctrl+space`, requiring an exact modifier set.
     Chord { keysym: u32, modifiers: Modifiers },
+    /// A two-key chord such as `enter+u`: hold `leader`, then press `keysym`.
+    LeaderChord {
+        leader: u32,
+        keysym: u32,
+        modifiers: Modifiers,
+    },
 }
 
 impl SlotTrigger {
-    /// Parse a trigger spec such as `shift-tap`, `ctrl+space` or `alt+1`.
+    /// Parse a trigger spec such as `shift-tap`, `ctrl+space`, `alt+1` or
+    /// `enter+u`.
     pub fn parse(spec: &str) -> Option<Self> {
         parse_trigger(spec).ok()
     }
 
     pub fn is_chord(self) -> bool {
-        matches!(self, Self::Chord { .. })
+        matches!(self, Self::Chord { .. } | Self::LeaderChord { .. })
     }
 }
 
@@ -159,6 +166,35 @@ impl SlotBindings {
             trigger: SlotTrigger::ModifierTap(Modifier::Shift),
             action: SlotAction::Cycle,
         }])
+    }
+
+    /// Whether any binding uses `leader` as the first key of a leader chord.
+    pub fn uses_leader(&self, leader: u32, modifiers: Modifiers) -> bool {
+        let leader = normalize_letter_keysym(leader);
+        self.bindings.iter().any(|binding| {
+            matches!(
+                binding.trigger,
+                SlotTrigger::LeaderChord {
+                    leader: binding_leader,
+                    modifiers: binding_modifiers,
+                    ..
+                } if binding_leader == leader && binding_modifiers == modifiers
+            )
+        })
+    }
+
+    /// Resolve a leader chord once the follower key is pressed.
+    pub fn resolve_leader(
+        &self,
+        leader: u32,
+        keysym: u32,
+        modifiers: Modifiers,
+    ) -> Option<SlotAction> {
+        self.resolve(&SlotTrigger::LeaderChord {
+            leader: normalize_letter_keysym(leader),
+            keysym: normalize_letter_keysym(keysym),
+            modifiers,
+        })
     }
 
     /// Parse specs like `shift-tap=cycle` or `ctrl+space=toggle:0,2`.
@@ -300,6 +336,14 @@ impl SlotSet {
     }
 }
 
+fn normalize_letter_keysym(keysym: u32) -> u32 {
+    if (u32::from(b'A')..=u32::from(b'Z')).contains(&keysym) {
+        keysym + u32::from(b'a' - b'A')
+    } else {
+        keysym
+    }
+}
+
 fn parse_trigger(spec: &str) -> Result<SlotTrigger, SlotConfigError> {
     let spec = spec.trim();
     if let Some(name) = spec.strip_suffix("-tap") {
@@ -308,26 +352,38 @@ fn parse_trigger(spec: &str) -> Result<SlotTrigger, SlotConfigError> {
             .ok_or_else(|| SlotConfigError::UnknownTrigger(spec.to_owned()));
     }
 
-    let mut parts = spec.split('+').map(str::trim);
     let mut modifiers = Modifiers::NONE;
-    let mut key = None;
-    for part in parts.by_ref() {
-        if let Some(modifier) = Modifier::parse(part) {
-            modifiers.insert(modifier.modifiers());
-        } else {
-            key = Some(part);
-            break;
+    let mut keys = Vec::new();
+    for part in spec.split('+').map(str::trim) {
+        if part.is_empty() {
+            return Err(SlotConfigError::UnknownTrigger(spec.to_owned()));
         }
-    }
-    // Anything after the key would be malformed.
-    if parts.next().is_some() {
-        return Err(SlotConfigError::UnknownTrigger(spec.to_owned()));
+        if keys.is_empty() {
+            if let Some(modifier) = Modifier::parse(part) {
+                modifiers.insert(modifier.modifiers());
+                continue;
+            }
+        }
+        keys.push(part);
     }
 
-    let key = key.ok_or_else(|| SlotConfigError::UnknownTrigger(spec.to_owned()))?;
-    let keysym =
-        parse_keysym(key).ok_or_else(|| SlotConfigError::UnknownTrigger(spec.to_owned()))?;
-    Ok(SlotTrigger::Chord { keysym, modifiers })
+    let unknown = || SlotConfigError::UnknownTrigger(spec.to_owned());
+    match keys.as_slice() {
+        [key] => {
+            let keysym = parse_keysym(key).ok_or_else(unknown)?;
+            Ok(SlotTrigger::Chord { keysym, modifiers })
+        }
+        [leader, key] => {
+            let leader = parse_keysym(leader).ok_or_else(unknown)?;
+            let keysym = parse_keysym(key).ok_or_else(unknown)?;
+            Ok(SlotTrigger::LeaderChord {
+                leader,
+                keysym,
+                modifiers,
+            })
+        }
+        _ => Err(unknown()),
+    }
 }
 
 fn parse_keysym(name: &str) -> Option<u32> {
@@ -455,6 +511,37 @@ mod tests {
         assert!(SlotTrigger::parse("ctrl+u").is_some_and(SlotTrigger::is_chord));
         assert!(SlotTrigger::parse("shift-tap").is_some_and(|trigger| !trigger.is_chord()));
         assert!(SlotTrigger::parse("nope+u").is_none());
+
+        let leader = SlotTrigger::parse("enter+U").expect("leader chord");
+        assert_eq!(
+            leader,
+            SlotTrigger::LeaderChord {
+                leader: KEYSYM_RETURN,
+                keysym: u32::from(b'u'),
+                modifiers: Modifiers::NONE,
+            }
+        );
+        assert!(leader.is_chord());
+        assert_eq!(
+            SlotTrigger::parse("enter+u+v"),
+            None,
+            "only one leader and one follower key are allowed"
+        );
+    }
+
+    #[test]
+    fn resolves_leader_chords() {
+        let bindings = SlotBindings::parse(&["enter+u=activate:1".to_owned()]).expect("valid");
+        assert!(bindings.uses_leader(KEYSYM_RETURN, Modifiers::NONE));
+        assert!(!bindings.uses_leader(KEYSYM_RETURN, Modifiers::CTRL));
+        assert_eq!(
+            bindings.resolve_leader(KEYSYM_RETURN, u32::from(b'U'), Modifiers::NONE),
+            Some(SlotAction::Activate(1))
+        );
+        assert_eq!(
+            bindings.resolve_leader(KEYSYM_RETURN, u32::from(b'v'), Modifiers::NONE),
+            None
+        );
     }
 
     #[test]

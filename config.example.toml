@@ -8,37 +8,50 @@
 # fatal. Numeric values outside their range only produce a warning.
 # Path fields support a leading ~/.
 
-schema_version = 5
+schema_version = 6
 
 [slots]
-# Three independent slots, in cycle order. Fewer than three values repeat the
-# last language.
-languages = ["zh", "ja", "en"]
-# trigger=action; first match wins.
+# Internal slot switching for 1+1+1 and 2+1 modes.
+# trigger=action; first match wins. Shift tap cycles internal slots by default.
 bindings = ["shift-tap=cycle"]
 # "forward" (zero-latency Shift) or "swallow" (a lone tap is invisible).
 shift_tap = "forward"
 
-[assembly]
-# "slots" = 1+1+1 single-language slots (Shift switches them).
-# "mixed" = weighted 1..=3 languages compete inside every composition.
-mode = "slots"
-# Mixed-mode members, language[:weight]. At most three, no duplicates.
-members = ["zh:1.0", "ja:0.8", "en:1.2"]
+[profiles]
+# Ctrl+Space cycles between mode 1 -> mode 2 -> mode 3.
+bindings = ["ctrl+space=cycle"]
+
+# Each mode kind is one of:
+#   "1+1"    two languages mixed in one composition
+#   "1+1+1"  three independent single-language slots (slot binding switches)
+#   "2+1"    first two languages mixed, third single (slot binding switches)
+#   "mixed"  weighted 1..=3 languages mixed in one composition
+# Languages use "language[:weight]" (weights apply to mixed / 1+1 / 2+1 pairs).
+[profiles.1]
+kind = "1+1+1"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
+
+[profiles.2]
+kind = "2+1"
+languages = ["zh:1.0", "en:1.2", "ja:0.8"]
+
+[profiles.3]
+kind = "mixed"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
 
 [modes.u]
-# U mode: Unicode code point input. Ctrl+U by default; a bare "u" is allowed.
-# This chord is swallowed while the IME is active; change it if it conflicts.
+# U mode: Unicode code point input. Enter+U by default; a bare "u" is allowed.
+# Hold Enter, then press U. This chord is swallowed while the IME is active.
 enabled = true
-trigger = "ctrl+u"
+trigger = "enter+u"
 # true = only CJK unified ideographs; false = any Unicode scalar.
 cjk_only = true
 
 [modes.v]
 # V mode: Chinese numerals, dates, times and symbol groups.
-# Ctrl+V is swallowed while the IME is active; change it if paste must work.
+# Hold Enter, then press V. This chord is swallowed while the IME is active.
 enabled = true
-trigger = "ctrl+v"
+trigger = "enter+v"
 # Single digits 1-9 show symbol groups.
 symbols = true
 
@@ -102,14 +115,15 @@ prior_weight = 1.0
 span_evidence_weight = 1.0
 
 [candidates]
-# Candidates per page; reserved for pagination.
+# Candidates shown per page (Left/Right turn pages, Up/Down select within a page).
 page_size = 5
-# Chinese/fallback CJK font path. Empty = bundled MiSans Medium (embedded in
-# the daemon binary, no system lookup).
+# Chinese/fallback CJK font path. Empty = MiSans Medium installed with the
+# application (normally /usr/share/fonts/miuni/MiSans-Medium.ttf).
 font = ""
-# Japanese font path. Empty = bundled Noto Sans CJK JP. Mixing Chinese and
-# Japanese candidates uses this face for Japanese rows so identical Unicode
-# characters keep their regional glyph shape.
+# Japanese font path. Empty = Noto Sans CJK JP installed with the application
+# (normally /usr/share/fonts/miuni/NotoSansCJKjp-Regular.otf). Mixing Chinese
+# and Japanese candidates uses this face for Japanese rows so identical
+# Unicode characters keep their regional glyph shape.
 japanese_font = ""
 
 [popup]

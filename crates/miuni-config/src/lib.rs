@@ -19,13 +19,15 @@ use miuni_core::{
     Assembly, LanguageId, LanguageSlot, MAX_ASSEMBLY_SLOTS, ShiftTapMode, SlotTrigger,
 };
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
+pub const PROFILE_COUNT: usize = 3;
+pub const PROFILE_KINDS: &[&str] = &["1+1", "1+1+1", "2+1", "mixed"];
 
 /// Runtime configuration. Defaults match the behaviour of the current daemon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
     pub slots: SlotsConfig,
-    pub assembly: AssemblyConfig,
+    pub profiles: ProfilesConfig,
     pub modes: ModesConfig,
     pub composition: CompositionConfig,
     pub candidates: CandidatesConfig,
@@ -35,6 +37,57 @@ pub struct Config {
     pub user_dict: UserDictConfig,
     pub reload: ReloadConfig,
     pub debug: DebugConfig,
+}
+
+/// The four composition shapes available to each of the three input modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfileKind {
+    /// Two languages mixed in one composition (`1+1`).
+    Pair,
+    /// Three independent single-language slots, switched by `slots.bindings`.
+    Slots,
+    /// First two languages mixed, third single, switched by `slots.bindings`.
+    PairPlusOne,
+    /// Weighted 1..=3 languages mixed in one composition.
+    Mixed,
+}
+
+impl ProfileKind {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "1+1" | "pair" => Some(Self::Pair),
+            "1+1+1" | "slots" => Some(Self::Slots),
+            "2+1" => Some(Self::PairPlusOne),
+            "mixed" | "3" | "3-mixed" => Some(Self::Mixed),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pair => "1+1",
+            Self::Slots => "1+1+1",
+            Self::PairPlusOne => "2+1",
+            Self::Mixed => "mixed",
+        }
+    }
+}
+
+/// One customizable input mode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProfileConfig {
+    /// One of [`PROFILE_KINDS`].
+    pub kind: String,
+    /// Languages in order, each `language[:weight]`.
+    pub languages: Vec<String>,
+}
+
+/// Three input modes switched by `ctrl+space` (configurable via `bindings`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProfilesConfig {
+    /// Binding specs such as `ctrl+space=cycle`.
+    pub bindings: Vec<String>,
+    pub profiles: [ProfileConfig; PROFILE_COUNT],
 }
 
 /// Optional input modes entered by a configurable key.
@@ -48,7 +101,7 @@ pub struct ModesConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UModeConfig {
     pub enabled: bool,
-    /// `ctrl+u`, `alt+u`, or a bare `u`.
+    /// `enter+u`, `ctrl+u`, `alt+u`, or a bare `u`.
     pub trigger: String,
     /// Accept only CJK unified ideographs, not arbitrary Unicode characters.
     pub cjk_only: bool,
@@ -58,19 +111,10 @@ pub struct UModeConfig {
 #[derive(Clone, Debug, PartialEq)]
 pub struct VModeConfig {
     pub enabled: bool,
-    /// `ctrl+v`, `alt+v`, or a bare `v`.
+    /// `enter+v`, `ctrl+v`, `alt+v`, or a bare `v`.
     pub trigger: String,
     /// Single digits 1-9 show symbol groups.
     pub symbols: bool,
-}
-
-/// How languages are selected for one composition.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AssemblyConfig {
-    /// `slots` = 1+1+1 single-language slots, `mixed` = weighted 1..=3 languages.
-    pub mode: String,
-    /// Mixed-mode members, `language[:weight]`, e.g. `zh:1.0`.
-    pub members: Vec<String>,
 }
 
 /// Personal dictionary settings.
@@ -91,9 +135,7 @@ pub struct ReloadConfig {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotsConfig {
-    /// Three independent single-language slots, in cycle order.
-    pub languages: [String; 3],
-    /// Binding specs such as `shift-tap=cycle` or `ctrl+space=toggle:0,2`.
+    /// Binding specs for switching slots inside 1+1+1 and 2+1 modes.
     pub bindings: Vec<String>,
     /// How a lone Shift press is handled at the protocol level.
     pub shift_tap: ShiftTapMode,
@@ -119,11 +161,11 @@ pub struct CompositionConfig {
 pub struct CandidatesConfig {
     /// Candidates shown per page.
     pub page_size: usize,
-    /// Chinese/fallback CJK font path. Empty means the bundled MiSans Medium,
-    /// with missing glyphs falling back to bundled Lorchin Sans P0/P2.
+    /// Chinese/fallback CJK font path. Empty means the installed MiSans Medium,
+    /// with missing glyphs falling back to installed Lorchin Sans P0/P2.
     pub font: String,
-    /// Japanese font path. Empty means the bundled Noto Sans CJK JP face, with
-    /// missing glyphs falling back to bundled Lorchin Sans P0/P2.
+    /// Japanese font path. Empty means the installed Noto Sans CJK JP face, with
+    /// missing glyphs falling back to installed Lorchin Sans P0/P2.
     pub japanese_font: String,
 }
 
@@ -176,7 +218,7 @@ pub struct PinyinConfig {
     pub double_pinyin: bool,
     /// Double-pinyin layout id; currently only `ziranma`.
     pub double_pinyin_scheme: String,
-    /// Optional extra TSV dictionary merged over the bundled MIT + Wanxiang one.
+    /// Optional extra TSV dictionary merged over the installed MIT + Wanxiang one.
     pub dictionary: String,
 }
 
@@ -184,7 +226,7 @@ pub struct PinyinConfig {
 pub struct WubiConfig {
     /// Wubi generation id; currently only `98`.
     pub version: String,
-    /// Path to a TSV code table. Empty uses the bundled Shuishan Wubi 98
+    /// Path to a TSV code table. Empty uses the installed Shuishan Wubi 98
     /// dictionary; non-empty replaces it.
     pub table: String,
 }
@@ -199,16 +241,49 @@ pub struct JaConfig {
     /// Convert kanji candidate surfaces to kyūjitai (旧字体).
     pub kyujitai: bool,
     /// Optional Mozc-imported TSV: kana reading -> surface. Empty uses the
-    /// bundled full Mozc dictionary.
+    /// installed full Mozc dictionary.
     pub dictionary: String,
 }
 
 impl Default for SlotsConfig {
     fn default() -> Self {
         Self {
-            languages: ["zh".to_owned(), "ja".to_owned(), "en".to_owned()],
             bindings: vec!["shift-tap=cycle".to_owned()],
             shift_tap: ShiftTapMode::default(),
+        }
+    }
+}
+
+impl Default for ProfilesConfig {
+    fn default() -> Self {
+        Self {
+            bindings: vec!["ctrl+space=cycle".to_owned()],
+            profiles: [
+                ProfileConfig {
+                    kind: "1+1+1".to_owned(),
+                    languages: vec![
+                        "zh:1.0".to_owned(),
+                        "ja:0.8".to_owned(),
+                        "en:1.2".to_owned(),
+                    ],
+                },
+                ProfileConfig {
+                    kind: "2+1".to_owned(),
+                    languages: vec![
+                        "zh:1.0".to_owned(),
+                        "en:1.2".to_owned(),
+                        "ja:0.8".to_owned(),
+                    ],
+                },
+                ProfileConfig {
+                    kind: "mixed".to_owned(),
+                    languages: vec![
+                        "zh:1.0".to_owned(),
+                        "ja:0.8".to_owned(),
+                        "en:1.2".to_owned(),
+                    ],
+                },
+            ],
         }
     }
 }
@@ -264,24 +339,11 @@ impl Default for ZhConfig {
     }
 }
 
-impl Default for AssemblyConfig {
-    fn default() -> Self {
-        Self {
-            mode: "slots".to_owned(),
-            members: vec![
-                "zh:1.0".to_owned(),
-                "ja:0.8".to_owned(),
-                "en:1.2".to_owned(),
-            ],
-        }
-    }
-}
-
 impl Default for UModeConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger: "ctrl+u".to_owned(),
+            trigger: "enter+u".to_owned(),
             cjk_only: true,
         }
     }
@@ -291,7 +353,7 @@ impl Default for VModeConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            trigger: "ctrl+v".to_owned(),
+            trigger: "enter+v".to_owned(),
             symbols: true,
         }
     }
@@ -350,50 +412,150 @@ pub struct Issue {
     pub message: String,
 }
 
+fn parse_language_slots(specs: &[String], context: &str) -> Result<Vec<LanguageSlot>, String> {
+    let mut slots: Vec<LanguageSlot> = Vec::new();
+    for spec in specs {
+        let spec = spec.trim();
+        if spec.is_empty() {
+            continue;
+        }
+        let (name, weight) = match spec.split_once(':') {
+            Some((name, weight)) => {
+                let weight = weight
+                    .trim()
+                    .parse::<f32>()
+                    .map_err(|_| format!("invalid weight in {spec:?}"))?;
+                (name.trim(), weight)
+            }
+            None => (spec, 1.0),
+        };
+        if !(weight.is_finite() && weight > 0.0) {
+            return Err(format!("weight must be finite and positive in {spec:?}"));
+        }
+        let language =
+            language_id(name).ok_or_else(|| format!("unknown language {name:?} in {context}"))?;
+        slots.push(LanguageSlot::new(language, weight));
+    }
+    if slots.is_empty() {
+        return Err(format!("{context} needs at least one language"));
+    }
+    if slots.len() > MAX_ASSEMBLY_SLOTS {
+        return Err(format!(
+            "{context} has {} languages; at most {MAX_ASSEMBLY_SLOTS} are supported",
+            slots.len()
+        ));
+    }
+    Ok(slots)
+}
+
+fn ensure_distinct(slots: &[LanguageSlot], context: &str) -> Result<(), String> {
+    for (index, slot) in slots.iter().enumerate() {
+        if slots[..index]
+            .iter()
+            .any(|other| other.language == slot.language)
+        {
+            return Err(format!("duplicate language {} in {context}", slot.language));
+        }
+    }
+    Ok(())
+}
+
 impl Config {
-    /// Parse `assembly.members` (`language[:weight]`) into weighted slots.
-    pub fn assembly_members(&self) -> Result<Vec<LanguageSlot>, String> {
-        let mut slots: Vec<LanguageSlot> = Vec::new();
-        for spec in &self.assembly.members {
-            let spec = spec.trim();
-            if spec.is_empty() {
-                continue;
-            }
-            let (name, weight) = match spec.split_once(':') {
-                Some((name, weight)) => {
-                    let weight = weight
-                        .trim()
-                        .parse::<f32>()
-                        .map_err(|_| format!("invalid weight in {spec:?}"))?;
-                    (name.trim(), weight)
+    pub fn profile_kind(&self, index: usize) -> Result<ProfileKind, String> {
+        let profile = self
+            .profiles
+            .profiles
+            .get(index)
+            .ok_or_else(|| format!("invalid mode index {index}"))?;
+        ProfileKind::parse(&profile.kind)
+            .ok_or_else(|| format!("unknown mode kind {:?}", profile.kind))
+    }
+
+    /// Parse and shape-check one mode's `language[:weight]` list.
+    pub fn profile_slots(&self, index: usize) -> Result<Vec<LanguageSlot>, String> {
+        let profile = self
+            .profiles
+            .profiles
+            .get(index)
+            .ok_or_else(|| format!("invalid mode index {index}"))?;
+        let kind = self.profile_kind(index)?;
+        let context = format!("profiles.{}.languages", index + 1);
+        let slots = parse_language_slots(&profile.languages, &context)?;
+        match kind {
+            ProfileKind::Pair => {
+                if slots.len() != 2 {
+                    return Err(format!(
+                        "1+1 mode needs exactly 2 languages, got {}",
+                        slots.len()
+                    ));
                 }
-                None => (spec, 1.0),
-            };
-            if !(weight.is_finite() && weight > 0.0) {
-                return Err(format!("weight must be finite and positive in {spec:?}"));
+                ensure_distinct(&slots, &context)?;
             }
-            let language = language_id(name)
-                .ok_or_else(|| format!("unknown language {name:?} in assembly.members"))?;
-            if slots.iter().any(|slot| slot.language == language) {
-                return Err(format!("duplicate language {language} in assembly.members"));
+            ProfileKind::Slots => {
+                if slots.len() != 3 {
+                    return Err(format!(
+                        "1+1+1 mode needs exactly 3 languages, got {}",
+                        slots.len()
+                    ));
+                }
             }
-            slots.push(LanguageSlot::new(language, weight));
-        }
-        if slots.is_empty() {
-            return Err("assembly.members needs at least one language".to_owned());
-        }
-        if slots.len() > MAX_ASSEMBLY_SLOTS {
-            return Err(format!(
-                "assembly.members has {} languages; at most {MAX_ASSEMBLY_SLOTS} are supported",
-                slots.len()
-            ));
+            ProfileKind::PairPlusOne => {
+                if slots.len() != 3 {
+                    return Err(format!(
+                        "2+1 mode needs exactly 3 languages, got {}",
+                        slots.len()
+                    ));
+                }
+                ensure_distinct(&slots[..2], &context)?;
+            }
+            ProfileKind::Mixed => {
+                if slots.len() > MAX_ASSEMBLY_SLOTS {
+                    return Err(format!(
+                        "mixed mode has {} languages; at most {MAX_ASSEMBLY_SLOTS} are supported",
+                        slots.len()
+                    ));
+                }
+                ensure_distinct(&slots, &context)?;
+            }
         }
         Ok(slots)
     }
 
-    /// Weighted flat assembly used by `assembly.mode = "mixed"`.
-    pub fn mixed_assembly(&self) -> Result<Assembly, String> {
-        Assembly::try_new(self.assembly_members()?).map_err(|error| error.to_string())
+    /// Languages available to one mode (all of them, for module loading).
+    pub fn profile_languages(&self, index: usize) -> Result<Vec<LanguageId>, String> {
+        Ok(self
+            .profile_slots(index)?
+            .into_iter()
+            .map(|slot| slot.language)
+            .collect())
+    }
+
+    /// Assembly for one mode. For 1+1+1 `internal_active` is the active slot
+    /// (0..2); for 2+1 it is 0 for the mixed pair and 1 for the single language.
+    pub fn profile_assembly(
+        &self,
+        index: usize,
+        internal_active: usize,
+    ) -> Result<Assembly, String> {
+        let kind = self.profile_kind(index)?;
+        let slots = self.profile_slots(index)?;
+        match kind {
+            ProfileKind::Pair => Assembly::try_new(slots).map_err(|error| error.to_string()),
+            ProfileKind::Slots => {
+                let slot = slots
+                    .get(internal_active.min(slots.len() - 1))
+                    .ok_or_else(|| format!("mode {} has no slot {internal_active}", index + 1))?;
+                Ok(Assembly::single(slot.language))
+            }
+            ProfileKind::PairPlusOne => {
+                if internal_active == 0 {
+                    Assembly::try_new(slots[..2].to_vec()).map_err(|error| error.to_string())
+                } else {
+                    Ok(Assembly::single(slots[2].language))
+                }
+            }
+            ProfileKind::Mixed => Assembly::try_new(slots).map_err(|error| error.to_string()),
+        }
     }
 
     /// Validate ranges and enum values. Unknown languages are warnings only,
@@ -401,21 +563,37 @@ impl Config {
     pub fn validate(&self) -> Vec<Issue> {
         let mut issues = Vec::new();
 
-        for (index, language) in self.slots.languages.iter().enumerate() {
-            if language.trim().is_empty() {
+        for (index, (kind_path, languages_path)) in [
+            ("profiles.1.kind", "profiles.1.languages"),
+            ("profiles.2.kind", "profiles.2.languages"),
+            ("profiles.3.kind", "profiles.3.languages"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Err(message) = self.profile_kind(index) {
                 issues.push(Issue {
-                    path: "slots.languages",
-                    message: format!("slot {index} is empty"),
+                    path: kind_path,
+                    message,
                 });
-            } else if !KNOWN_LANGUAGES.contains(&language.as_str()) {
+            } else if let Err(message) = self.profile_slots(index) {
                 issues.push(Issue {
-                    path: "slots.languages",
-                    message: format!(
-                        "slot {index} uses unknown language {:?}; it will pass raw text",
-                        language
-                    ),
+                    path: languages_path,
+                    message,
                 });
             }
+        }
+
+        if self.profiles.bindings.is_empty() {
+            issues.push(Issue {
+                path: "profiles.bindings",
+                message: "no mode switch binding configured".to_owned(),
+            });
+        } else if let Err(error) = miuni_core::SlotBindings::parse(&self.profiles.bindings) {
+            issues.push(Issue {
+                path: "profiles.bindings",
+                message: error.to_string(),
+            });
         }
 
         if self.slots.bindings.is_empty() {
@@ -507,21 +685,6 @@ impl Config {
             });
         }
 
-        if !ASSEMBLY_MODES.contains(&self.assembly.mode.as_str()) {
-            issues.push(Issue {
-                path: "assembly.mode",
-                message: "expected slots or mixed".to_owned(),
-            });
-        }
-        if self.assembly.mode == "mixed" {
-            if let Err(message) = self.assembly_members() {
-                issues.push(Issue {
-                    path: "assembly.members",
-                    message,
-                });
-            }
-        }
-
         if self.user_dict.enabled && self.user_dict.default.trim().is_empty() {
             issues.push(Issue {
                 path: "user_dict.default",
@@ -596,21 +759,27 @@ impl Config {
         out.push_str("  \"schema_version\": ");
         let _ = writeln!(out, "{SCHEMA_VERSION},");
         out.push_str("  \"slots\": {\n");
-        out.push_str("    \"languages\": ");
-        out.push_str(&json_string_array(&self.slots.languages));
-        out.push_str(",\n    \"bindings\": ");
+        out.push_str("    \"bindings\": ");
         out.push_str(&json_string_array(&self.slots.bindings));
         let _ = writeln!(
             out,
             ",\n    \"shift_tap\": \"{}\"\n  }},",
             shift_tap_name(self.slots.shift_tap)
         );
-        let _ = writeln!(
-            out,
-            "  \"assembly\": {{\n    \"mode\": \"{}\",\n    \"members\": {}\n  }},",
-            json_escape(&self.assembly.mode),
-            json_string_array(&self.assembly.members)
-        );
+        out.push_str("  \"profiles\": {\n    \"bindings\": ");
+        out.push_str(&json_string_array(&self.profiles.bindings));
+        out.push_str(",\n    \"profiles\": [\n");
+        for (index, profile) in self.profiles.profiles.iter().enumerate() {
+            out.push_str("      {\n");
+            let _ = writeln!(out, "        \"kind\": \"{}\",", json_escape(&profile.kind));
+            let _ = writeln!(
+                out,
+                "        \"languages\": {}\n      }}{}",
+                json_string_array(&profile.languages),
+                if index + 1 < PROFILE_COUNT { "," } else { "" }
+            );
+        }
+        out.push_str("    ]\n  },\n");
         let _ = writeln!(
             out,
             "  \"modes\": {{\n    \"u\": {{\n      \"enabled\": {},\n      \"trigger\": \"{}\",\n      \"cjk_only\": {}\n    }},\n    \"v\": {{\n      \"enabled\": {},\n      \"trigger\": \"{}\",\n      \"symbols\": {}\n    }}\n  }},",
@@ -705,11 +874,6 @@ impl Config {
         let _ = writeln!(out, "[slots]");
         let _ = writeln!(
             out,
-            "languages = {}",
-            toml_string_array(&self.slots.languages)
-        );
-        let _ = writeln!(
-            out,
             "bindings = {}",
             toml_string_array(&self.slots.bindings)
         );
@@ -719,13 +883,21 @@ impl Config {
             shift_tap_name(self.slots.shift_tap)
         );
 
-        let _ = writeln!(out, "[assembly]");
-        let _ = writeln!(out, "mode = \"{}\"", toml_escape(&self.assembly.mode));
+        let _ = writeln!(out, "[profiles]");
         let _ = writeln!(
             out,
-            "members = {}\n",
-            toml_string_array(&self.assembly.members)
+            "bindings = {}\n",
+            toml_string_array(&self.profiles.bindings)
         );
+        for (index, profile) in self.profiles.profiles.iter().enumerate() {
+            let _ = writeln!(out, "[profiles.{}]", index + 1);
+            let _ = writeln!(out, "kind = \"{}\"", toml_escape(&profile.kind));
+            let _ = writeln!(
+                out,
+                "languages = {}\n",
+                toml_string_array(&profile.languages)
+            );
+        }
 
         let _ = writeln!(out, "[modes.u]");
         let _ = writeln!(out, "enabled = {}", self.modes.u.enabled);
@@ -973,11 +1145,36 @@ impl Config {
         };
         let mut issues = Vec::new();
         self.apply_table("", table, &mut issues);
-        if issues.is_empty() && self.assembly.mode == "mixed" {
-            if let Err(message) = self.assembly_members() {
+        if issues.is_empty() {
+            for (index, (kind_path, languages_path)) in [
+                ("profiles.1.kind", "profiles.1.languages"),
+                ("profiles.2.kind", "profiles.2.languages"),
+                ("profiles.3.kind", "profiles.3.languages"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if let Err(message) = self.profile_kind(index) {
+                    issues.push(ConfigIssue {
+                        path: kind_path.to_owned(),
+                        message,
+                    });
+                } else if let Err(message) = self.profile_slots(index) {
+                    issues.push(ConfigIssue {
+                        path: languages_path.to_owned(),
+                        message,
+                    });
+                }
+            }
+            if self.profiles.bindings.is_empty() {
                 issues.push(ConfigIssue {
-                    path: "assembly.members".to_owned(),
-                    message,
+                    path: "profiles.bindings".to_owned(),
+                    message: "no mode switch binding configured".to_owned(),
+                });
+            } else if let Err(error) = miuni_core::SlotBindings::parse(&self.profiles.bindings) {
+                issues.push(ConfigIssue {
+                    path: "profiles.bindings".to_owned(),
+                    message: error.to_string(),
                 });
             }
         }
@@ -1058,14 +1255,46 @@ impl Config {
                 ),
                 None => push_issue(issues, path, "expected an integer"),
             },
-            "slots.languages" => match to_languages(value) {
-                Ok(languages) => self.slots.languages = languages,
-                Err(message) => push_issue(issues, path, message),
-            },
-            "assembly.mode" => {
-                set_enum_string(&mut self.assembly.mode, value, ASSEMBLY_MODES, path, issues)
-            }
-            "assembly.members" => set_string_vec(&mut self.assembly.members, value, path, issues),
+            "profiles.bindings" => set_string_vec(&mut self.profiles.bindings, value, path, issues),
+            "profiles.1.kind" => set_enum_string(
+                &mut self.profiles.profiles[0].kind,
+                value,
+                PROFILE_KINDS,
+                path,
+                issues,
+            ),
+            "profiles.1.languages" => set_string_vec(
+                &mut self.profiles.profiles[0].languages,
+                value,
+                path,
+                issues,
+            ),
+            "profiles.2.kind" => set_enum_string(
+                &mut self.profiles.profiles[1].kind,
+                value,
+                PROFILE_KINDS,
+                path,
+                issues,
+            ),
+            "profiles.2.languages" => set_string_vec(
+                &mut self.profiles.profiles[1].languages,
+                value,
+                path,
+                issues,
+            ),
+            "profiles.3.kind" => set_enum_string(
+                &mut self.profiles.profiles[2].kind,
+                value,
+                PROFILE_KINDS,
+                path,
+                issues,
+            ),
+            "profiles.3.languages" => set_string_vec(
+                &mut self.profiles.profiles[2].languages,
+                value,
+                path,
+                issues,
+            ),
             "user_dict.enabled" => set_bool(&mut self.user_dict.enabled, value, path, issues),
             "user_dict.dir" => set_string(&mut self.user_dict.dir, value, path, issues),
             "user_dict.default" => set_string(&mut self.user_dict.default, value, path, issues),
@@ -1308,25 +1537,6 @@ fn to_enum_list(value: &toml::Value, allowed: &[&str]) -> Result<Vec<String>, St
     Ok(values)
 }
 
-fn to_languages(value: &toml::Value) -> Result<[String; 3], String> {
-    let mut languages = to_string_vec(value)?;
-    if languages.is_empty() {
-        return Err("expected at least one language".to_owned());
-    }
-    if languages.len() > 3 {
-        return Err("at most three slots are supported".to_owned());
-    }
-    while languages.len() < 3 {
-        let last = languages.last().expect("non-empty").clone();
-        languages.push(last);
-    }
-    Ok([
-        languages[0].clone(),
-        languages[1].clone(),
-        languages[2].clone(),
-    ])
-}
-
 fn to_color(value: &toml::Value) -> Result<u32, String> {
     if let Some(integer) = value.as_integer() {
         return u32::try_from(integer)
@@ -1353,7 +1563,7 @@ fn to_color(value: &toml::Value) -> Result<u32, String> {
 }
 
 pub const KNOWN_LANGUAGES: &[&str] = &["zh", "ja", "en", "ko"];
-pub const ASSEMBLY_MODES: &[&str] = &["slots", "mixed"];
+
 pub const POPUP_THEMES: &[&str] = &["auto", "light", "dark"];
 pub const ZH_SCHEMES: &[&str] = &["pinyin", "wubi"];
 pub const DOUBLE_PINYIN_SCHEMES: &[&str] = &["ziranma"];
@@ -1433,20 +1643,80 @@ const SHIFT_TAP_VALUES: &[&str] = &["forward", "swallow"];
 /// Every option the config file and settings UI should know about.
 pub const OPTION_SPECS: &[OptionSpec] = &[
     OptionSpec {
-        path: "slots.languages",
-        section: "slots",
+        path: "profiles.bindings",
+        section: "profiles",
         kind: OptionKind::StringList,
-        default: DefaultValue::List(&["zh", "ja", "en"]),
-        description: "三个独立槽位的语言，按轮换顺序；允许重复",
+        default: DefaultValue::List(&["ctrl+space=cycle"]),
+        description: "模式 1/2/3 切换按键，格式 trigger=action，默认 Ctrl+Space 循环切换",
         status: Status::Active,
-        restart_required: true,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.1.kind",
+        section: "profiles",
+        kind: OptionKind::Enum {
+            values: PROFILE_KINDS,
+        },
+        default: DefaultValue::Text("1+1+1"),
+        description: "模式 1 类型：1+1 双语言混合、1+1+1 三单语言槽位、2+1 双语言混合+单语言、mixed 三语言加权混合",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.1.languages",
+        section: "profiles",
+        kind: OptionKind::StringList,
+        default: DefaultValue::List(&["zh:1.0", "ja:0.8", "en:1.2"]),
+        description: "模式 1 的语言与权重（language[:weight]）",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.2.kind",
+        section: "profiles",
+        kind: OptionKind::Enum {
+            values: PROFILE_KINDS,
+        },
+        default: DefaultValue::Text("2+1"),
+        description: "模式 2 类型：1+1、1+1+1、2+1 或 mixed",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.2.languages",
+        section: "profiles",
+        kind: OptionKind::StringList,
+        default: DefaultValue::List(&["zh:1.0", "en:1.2", "ja:0.8"]),
+        description: "模式 2 的语言与权重（language[:weight]）",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.3.kind",
+        section: "profiles",
+        kind: OptionKind::Enum {
+            values: PROFILE_KINDS,
+        },
+        default: DefaultValue::Text("mixed"),
+        description: "模式 3 类型：1+1、1+1+1、2+1 或 mixed",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
+        path: "profiles.3.languages",
+        section: "profiles",
+        kind: OptionKind::StringList,
+        default: DefaultValue::List(&["zh:1.0", "ja:0.8", "en:1.2"]),
+        description: "模式 3 的语言与权重（language[:weight]）",
+        status: Status::Active,
+        restart_required: false,
     },
     OptionSpec {
         path: "slots.bindings",
         section: "slots",
         kind: OptionKind::StringList,
         default: DefaultValue::List(&["shift-tap=cycle"]),
-        description: "切换按键，格式 trigger=action，例如 ctrl+space=toggle:0,2",
+        description: "模式内部槽位切换按键，格式 trigger=action，例如 shift-tap=cycle、ctrl+space=toggle:0,2",
         status: Status::Active,
         restart_required: false,
     },
@@ -1504,7 +1774,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "zh",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "额外的拼音 TSV 词库路径；留空使用内置 MIT + 万象拼音词库，同名条目覆盖内置词库",
+        description: "额外的拼音 TSV 词库路径；留空使用随应用安装的 MIT + 万象拼音词库，同名条目覆盖默认词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1524,7 +1794,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "zh",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "五笔 98 TSV 码表路径；留空使用内置水杉输入法 98 五笔词库",
+        description: "五笔 98 TSV 码表路径；留空使用随应用安装的水杉输入法 98 五笔词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1562,27 +1832,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "ja",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用内置全量 Mozc 词库",
-        status: Status::Active,
-        restart_required: true,
-    },
-    OptionSpec {
-        path: "assembly.mode",
-        section: "assembly",
-        kind: OptionKind::Enum {
-            values: ASSEMBLY_MODES,
-        },
-        default: DefaultValue::Text("slots"),
-        description: "slots 为 1+1+1 单语言槽位；mixed 为加权混合拼装",
-        status: Status::Active,
-        restart_required: true,
-    },
-    OptionSpec {
-        path: "assembly.members",
-        section: "assembly",
-        kind: OptionKind::StringList,
-        default: DefaultValue::List(&["zh:1.0", "ja:0.8", "en:1.2"]),
-        description: "mixed 模式的语言与权重，格式 language[:weight]，最多 3 种",
+        description: "Mozc TSV 日语词典路径（假名读音 → 汉字/假名）；留空使用随应用安装的全量 Mozc 词库",
         status: Status::Active,
         restart_required: true,
     },
@@ -1599,8 +1849,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         path: "modes.u.trigger",
         section: "modes",
         kind: OptionKind::Text,
-        default: DefaultValue::Text("ctrl+u"),
-        description: "U 模式触发键，例如 ctrl+u、alt+u 或单独的 u",
+        default: DefaultValue::Text("enter+u"),
+        description: "U 模式触发键，例如 enter+u、ctrl+u、alt+u 或单独的 u",
         status: Status::Active,
         restart_required: true,
     },
@@ -1626,8 +1876,8 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         path: "modes.v.trigger",
         section: "modes",
         kind: OptionKind::Text,
-        default: DefaultValue::Text("ctrl+v"),
-        description: "V 模式触发键，例如 ctrl+v、alt+v 或单独的 v",
+        default: DefaultValue::Text("enter+v"),
+        description: "V 模式触发键，例如 enter+v、ctrl+v、alt+v 或单独的 v",
         status: Status::Active,
         restart_required: true,
     },
@@ -1751,7 +2001,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         kind: OptionKind::Integer { min: 1, max: 10 },
         default: DefaultValue::Integer(5),
         description: "候选窗口每页显示数量",
-        status: Status::Reserved,
+        status: Status::Active,
         restart_required: false,
     },
     OptionSpec {
@@ -1759,7 +2009,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "candidates",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "中文字体路径（也是其他文字的兜底）；留空使用内置 MiSans Medium，缺字回退到内置落尘无衬",
+        description: "中文字体路径（也是其他文字的兜底）；留空使用随应用安装的 MiSans Medium，缺字回退到落尘无衬",
         status: Status::Active,
         restart_required: true,
     },
@@ -1768,7 +2018,7 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         section: "candidates",
         kind: OptionKind::Text,
         default: DefaultValue::Text(""),
-        description: "日文字体路径；留空使用内置 Noto Sans CJK JP，缺字回退到内置落尘无衬",
+        description: "日文字体路径；留空使用随应用安装的 Noto Sans CJK JP，缺字回退到落尘无衬",
         status: Status::Active,
         restart_required: true,
     },
@@ -1947,8 +2197,8 @@ pub fn schema_markdown() -> String {
     );
 
     let sections = [
+        "profiles",
         "slots",
-        "assembly",
         "modes",
         "zh",
         "ja",
@@ -1990,33 +2240,43 @@ pub fn schema_markdown() -> String {
     out.push_str("优先级：内置默认值 < 配置文件 < 命令行。\n\n");
     out.push_str(
         r#"```toml
-schema_version = 5
+schema_version = 6
 
 [slots]
-languages = ["zh", "ja", "en"]
 bindings = ["shift-tap=cycle"]
 shift_tap = "forward"
 
-[assembly]
-mode = "mixed"
-members = ["zh:1.0", "ja:0.8", "en:1.2"]
+[profiles]
+bindings = ["ctrl+space=cycle"]
+
+[profiles.1]
+kind = "1+1+1"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
+
+[profiles.2]
+kind = "2+1"
+languages = ["zh:1.0", "en:1.2", "ja:0.8"]
+
+[profiles.3]
+kind = "mixed"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
 
 [modes.u]
 enabled = true
-trigger = "ctrl+u"
+trigger = "enter+u"
 cjk_only = true
 
 [modes.v]
 enabled = true
-trigger = "ctrl+v"
+trigger = "enter+v"
 symbols = true
 
 [reload]
 enabled = true
 
 [candidates]
-font = ""               # 留空 = 内置 MiSans Medium（缺字回退落尘无衬）
-japanese_font = ""      # 留空 = 内置 Noto Sans CJK JP（缺字回退落尘无衬）
+font = ""               # 留空 = 随应用安装的 MiSans Medium（缺字回退落尘无衬）
+japanese_font = ""      # 留空 = 随应用安装的 Noto Sans CJK JP（缺字回退落尘无衬）
 
 [zh]
 schemes = ["pinyin"]
@@ -2025,18 +2285,18 @@ traditional = true
 [zh.pinyin]
 double_pinyin = true
 double_pinyin_scheme = "ziranma"
-# 留空 = 内置 MIT + 万象拼音词库；非空时合并覆盖
+# 留空 = 随应用安装的 MIT + 万象拼音词库；非空时合并覆盖
 dictionary = ""
 
 [zh.wubi]
 version = "98"
-# 留空 = 内置水杉输入法 98 五笔词库；非空时替换
+# 留空 = 随应用安装的水杉输入法 98 五笔词库；非空时替换
 table = "~/miuni/wubi-98.tsv"
 
 [ja]
 katakana_on_shift = true
 kyujitai = true
-# 留空 = 内置全量 Mozc 词库；非空时替换
+# 留空 = 随应用安装的全量 Mozc 词库；非空时替换
 dictionary = ""
 
 [ja.romaji]
@@ -2060,10 +2320,10 @@ selected = "0xff3b82f6"
     );
 
     out.push_str("## 触发布局\n\n");
-    out.push_str("`slots.bindings` 使用 `trigger=action`：\n\n");
+    out.push_str("`profiles.bindings` 和 `slots.bindings` 都使用 `trigger=action`：\n\n");
     out.push_str("- trigger: `shift-tap`，或 `ctrl+space` / `alt+1` 这类精确修饰键和弦\n");
     out.push_str("- action: `cycle`、`toggle:N,M`、`activate:N`\n");
-    out.push_str("- `assembly.mode = \"mixed\"` 时槽位绑定被忽略。\n");
+    out.push_str("- `profiles.bindings` 默认 `ctrl+space=cycle`，在模式 1/2/3 之间切换；`slots.bindings` 负责 1+1+1 / 2+1 模式内部的槽位切换，1+1 与 mixed 模式下忽略。\n");
     out
 }
 
@@ -2192,8 +2452,8 @@ mod tests {
     #[test]
     fn every_section_is_covered_by_specs() {
         for section in [
+            "profiles",
             "slots",
-            "assembly",
             "modes",
             "zh",
             "ja",
@@ -2261,7 +2521,9 @@ mod tests {
         assert!(json.contains("\"char_width\": 14"));
         assert!(json.contains("\"font\": \"/tmp/zh.ttf\""));
         assert!(json.contains("\"japanese_font\": \"/tmp/ja.ttf\""));
-        assert!(json.contains("\"schema_version\": 5"));
+        assert!(json.contains("\"schema_version\": 6"));
+        assert!(json.contains("\"profiles\""));
+        assert!(json.contains("\"ctrl+space=cycle\""));
         assert!(json.contains("\"double_pinyin\": true"));
         assert!(json.contains("\"schemes\": [\"pinyin\", \"wubi\"]"));
         assert!(json.contains("\"traditional\": true"));
@@ -2294,14 +2556,17 @@ mod tests {
         config.composition.max_candidates = 0;
         config.popup.char_width = 2;
         config.slots.bindings = vec!["nope".to_owned()];
-        config.slots.languages[1] = "xx".to_owned();
+        config.profiles.bindings = vec!["nope".to_owned()];
+        config.profiles.profiles[1].kind = "1+1".to_owned();
+        config.profiles.profiles[1].languages = vec!["zh".to_owned(), "zh".to_owned()];
 
         let issues = config.validate();
         let paths: Vec<_> = issues.iter().map(|issue| issue.path).collect();
         assert!(paths.contains(&"composition.max_candidates"));
         assert!(paths.contains(&"popup.char_width"));
         assert!(paths.contains(&"slots.bindings"));
-        assert!(paths.contains(&"slots.languages"));
+        assert!(paths.contains(&"profiles.bindings"));
+        assert!(paths.contains(&"profiles.2.languages"));
     }
 
     #[test]
@@ -2312,16 +2577,26 @@ mod tests {
     #[test]
     fn parses_a_full_config_file() {
         let text = r##"
-schema_version = 5
+schema_version = 6
 
 [slots]
-languages = ["zh", "ja"]
-bindings = ["shift-tap=cycle", "ctrl+space=toggle:0,2"]
+bindings = ["shift-tap=cycle", "alt+1=activate:1"]
 shift_tap = "swallow"
 
-[assembly]
-mode = "mixed"
-members = ["zh:1.0", "ja:0.8", "en:1.2"]
+[profiles]
+bindings = ["ctrl+space=cycle", "alt+1=activate:1"]
+
+[profiles.1]
+kind = "1+1"
+languages = ["ja:1.0", "zh:0.8"]
+
+[profiles.2]
+kind = "2+1"
+languages = ["zh:1.0", "en:0.8", "ja:1.2"]
+
+[profiles.3]
+kind = "mixed"
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
 
 [modes.u]
 enabled = true
@@ -2391,7 +2666,11 @@ demo = false
 "##;
         let config = Config::from_toml(text).expect("valid config");
 
-        assert_eq!(config.slots.languages, ["zh", "ja", "ja"]);
+        assert_eq!(config.profiles.bindings.len(), 2);
+        assert_eq!(config.profiles.profiles[0].kind, "1+1");
+        assert_eq!(config.profiles.profiles[0].languages, ["ja:1.0", "zh:0.8"]);
+        assert_eq!(config.profiles.profiles[1].kind, "2+1");
+        assert_eq!(config.profiles.profiles[2].kind, "mixed");
         assert_eq!(config.slots.bindings.len(), 2);
         assert_eq!(config.slots.shift_tap, ShiftTapMode::Swallow);
         assert_eq!(config.composition.max_candidates, 12);
@@ -2413,7 +2692,6 @@ demo = false
         assert!(config.user_dict.enabled);
         assert_eq!(config.user_dict.dir, "~/miuni/dicts");
         assert_eq!(config.user_dict.default, "工作");
-        assert_eq!(config.assembly.mode, "mixed");
         assert_eq!(config.modes.u.trigger, "alt+u");
         assert!(!config.modes.u.cjk_only);
         assert!(!config.modes.v.enabled);
@@ -2422,33 +2700,80 @@ demo = false
     }
 
     #[test]
-    fn mixed_assembly_parses_languages_and_weights() {
-        let config = Config::from_toml(
-            r#"
-[assembly]
-mode = "mixed"
-members = ["zh:1.0", "ja:0.8", "en:1.2"]
-"#,
-        )
-        .expect("valid mixed config");
-        let assembly = config.mixed_assembly().expect("valid assembly");
-        assert_eq!(assembly.len(), 3);
-        assert_eq!(assembly.weight_of(LanguageId::ZH), Some(1.0));
-        assert_eq!(assembly.weight_of(LanguageId::JA), Some(0.8));
-        assert_eq!(assembly.weight_of(LanguageId::EN), Some(1.2));
+    fn default_profiles_cover_three_modes() {
+        let config = Config::default();
+        assert_eq!(config.profiles.bindings, ["ctrl+space=cycle"]);
+        assert_eq!(config.profile_kind(0), Ok(ProfileKind::Slots));
+        assert_eq!(config.profile_kind(1), Ok(ProfileKind::PairPlusOne));
+        assert_eq!(config.profile_kind(2), Ok(ProfileKind::Mixed));
+        let pair = config.profile_assembly(1, 0).expect("2+1 pair");
+        assert_eq!(
+            pair.languages().collect::<Vec<_>>(),
+            vec![LanguageId::ZH, LanguageId::EN]
+        );
+        assert_eq!(pair.weight_of(LanguageId::EN), Some(1.2));
+        let single = config.profile_assembly(1, 1).expect("2+1 single");
+        assert_eq!(single.languages().collect::<Vec<_>>(), vec![LanguageId::JA]);
     }
 
     #[test]
-    fn mixed_assembly_rejects_duplicates_and_bad_weights() {
+    fn profile_kinds_build_expected_assemblies() {
         let mut config = Config::default();
-        config.assembly.members = vec!["zh:1.0".to_owned(), "zh:2.0".to_owned()];
-        assert!(config.assembly_members().is_err());
+        config.profiles.profiles[0] = ProfileConfig {
+            kind: "1+1".to_owned(),
+            languages: vec!["zh:2.0".to_owned(), "en:0.5".to_owned()],
+        };
+        let pair = config.profile_assembly(0, 0).expect("1+1");
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair.weight_of(LanguageId::ZH), Some(2.0));
+        assert_eq!(pair.weight_of(LanguageId::EN), Some(0.5));
 
-        config.assembly.members = vec!["zh:0".to_owned()];
-        assert!(config.assembly_members().is_err());
+        config.profiles.profiles[2] = ProfileConfig {
+            kind: "mixed".to_owned(),
+            languages: vec![
+                "zh:1.0".to_owned(),
+                "ja:0.8".to_owned(),
+                "en:1.2".to_owned(),
+            ],
+        };
+        let mixed = config.profile_assembly(2, 0).expect("mixed");
+        assert_eq!(mixed.len(), 3);
+        assert_eq!(mixed.weight_of(LanguageId::EN), Some(1.2));
 
-        config.assembly.members = vec!["xx:1.0".to_owned()];
-        assert!(config.assembly_members().is_err());
+        config.profiles.profiles[1].kind = "1+1+1".to_owned();
+        config.profiles.profiles[1].languages =
+            vec!["zh".to_owned(), "ja".to_owned(), "en".to_owned()];
+        let slot = config.profile_assembly(1, 2).expect("slot 3");
+        assert_eq!(slot.languages().collect::<Vec<_>>(), vec![LanguageId::EN]);
+    }
+
+    #[test]
+    fn profiles_reject_wrong_counts_duplicates_and_bad_weights() {
+        let mut config = Config::default();
+        config.profiles.profiles[0] = ProfileConfig {
+            kind: "1+1".to_owned(),
+            languages: vec!["zh".to_owned()],
+        };
+        assert!(config.profile_slots(0).is_err());
+        config.profiles.profiles[0].languages = vec!["zh".to_owned(), "zh".to_owned()];
+        assert!(config.profile_slots(0).is_err());
+
+        config.profiles.profiles[1] = ProfileConfig {
+            kind: "2+1".to_owned(),
+            languages: vec!["zh:0".to_owned(), "en".to_owned(), "ja".to_owned()],
+        };
+        assert!(config.profile_slots(1).is_err());
+
+        config.profiles.profiles[2].languages = vec!["xx:1.0".to_owned()];
+        assert!(config.profile_slots(2).is_err());
+        let paths: Vec<_> = config
+            .validate()
+            .into_iter()
+            .map(|issue| issue.path)
+            .collect();
+        assert!(paths.contains(&"profiles.1.languages"));
+        assert!(paths.contains(&"profiles.2.languages"));
+        assert!(paths.contains(&"profiles.3.languages"));
     }
 
     #[test]
@@ -2465,13 +2790,21 @@ members = ["zh:1.0", "ja:0.8", "en:1.2"]
         assert!(paths.contains(&"modes.v.trigger"));
 
         let mut config = Config::default();
-        config.modes.v.trigger = "ctrl+u".to_owned();
+        config.modes.v.trigger = "enter+u".to_owned();
         let paths: Vec<_> = config
             .validate()
             .into_iter()
             .map(|issue| issue.path)
             .collect();
         assert!(paths.contains(&"modes.v.trigger"));
+    }
+
+    #[test]
+    fn default_mode_triggers_are_enter_chords() {
+        let config = Config::default();
+        assert_eq!(config.modes.u.trigger, "enter+u");
+        assert_eq!(config.modes.v.trigger, "enter+v");
+        assert!(config.validate().is_empty());
     }
 
     #[test]
@@ -2490,7 +2823,7 @@ trigger = "shift-tap"
     fn rejects_an_unsupported_schema_version() {
         let issues = Config::from_toml("schema_version = 99\n").expect_err("bad version");
         assert_eq!(issues[0].path, "schema_version");
-        assert!(issues[0].message.contains("expected 5"));
+        assert!(issues[0].message.contains("expected 6"));
     }
 
     #[test]
@@ -2508,7 +2841,7 @@ katakana_on_shift = false
 
         assert!(config.zh.pinyin.double_pinyin);
         assert!(!config.ja.katakana_on_shift);
-        assert_eq!(config.slots.languages, Config::default().slots.languages);
+        assert_eq!(config.profiles, Config::default().profiles);
         assert_eq!(config.zh.schemes, ["pinyin"]);
         assert_eq!(config.zh.pinyin.double_pinyin_scheme, "ziranma");
     }
@@ -2595,14 +2928,30 @@ border = "#3a404bff"
     #[test]
     fn to_toml_round_trips_every_option() {
         let mut config = Config::default();
-        config.slots.languages = ["ja".to_owned(), "zh".to_owned(), "en".to_owned()];
-        config.slots.bindings = vec![
-            "shift-tap=cycle".to_owned(),
-            "ctrl+space=toggle:0,2".to_owned(),
-        ];
+        config.profiles.bindings =
+            vec!["ctrl+space=cycle".to_owned(), "alt+1=activate:1".to_owned()];
+        config.profiles.profiles[0] = ProfileConfig {
+            kind: "1+1".to_owned(),
+            languages: vec!["ja".to_owned(), "zh".to_owned()],
+        };
+        config.profiles.profiles[1] = ProfileConfig {
+            kind: "2+1".to_owned(),
+            languages: vec![
+                "zh:1.0".to_owned(),
+                "en:0.8".to_owned(),
+                "ja:1.2".to_owned(),
+            ],
+        };
+        config.profiles.profiles[2] = ProfileConfig {
+            kind: "mixed".to_owned(),
+            languages: vec![
+                "zh:1.0".to_owned(),
+                "ja:0.8".to_owned(),
+                "en:1.2".to_owned(),
+            ],
+        };
+        config.slots.bindings = vec!["shift-tap=cycle".to_owned(), "alt+2=toggle:0,2".to_owned()];
         config.slots.shift_tap = ShiftTapMode::Swallow;
-        config.assembly.mode = "mixed".to_owned();
-        config.assembly.members = vec!["zh:1.0".to_owned(), "ja:0.8".to_owned()];
         config.modes.u.trigger = "alt+u".to_owned();
         config.modes.u.cjk_only = false;
         config.modes.v.enabled = false;

@@ -13,6 +13,16 @@ The package installs the binary, desktop file, AppStream metainfo and icons.
 Runtime dependencies are resolved by `cargo-deb` (`libgtk-4-1`,
 `libadwaita-1-0`, …).
 
+Full Miuni packages built by `build-packages.sh` (deb, rpm, pkg.tar.zst, apk,
+AppImage) also install the packaged dictionaries under
+`/usr/share/miuni/dicts/` and the candidate fonts under `/usr/share/fonts/miuni/`.
+The daemon loads these data files directly as defaults, so they are not compiled
+into the binaries and users do not have to configure paths. They also install
+`miuni-settings` (desktop entry, icon, AppStream metadata) as the graphical
+configuration application and `miuni-daemon.service` as a systemd user unit.
+From the application's overview page the power switch starts/stops the daemon
+and (when the systemd user unit is available) enables it for future sessions.
+
 Without `dpkg-deb`, `build-deb.sh` assembles a valid `.deb` with `ar`/`tar`:
 
 ```sh

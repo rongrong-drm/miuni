@@ -1,0 +1,14 @@
+[Unit]
+Description=Miuni input method daemon
+Documentation=https://github.com/rongrong-drm/miuni
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/miuni-daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

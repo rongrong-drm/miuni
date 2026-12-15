@@ -8,5 +8,6 @@ rust-version.workspace = true
 
 [dependencies]
 miuni-core = { workspace = true }
+miuni-data = { workspace = true }
 miuni-dict = { workspace = true }
 miuni-module = { workspace = true }

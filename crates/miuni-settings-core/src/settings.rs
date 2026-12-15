@@ -81,14 +81,18 @@ impl SettingsModel {
     pub fn get(&self, path: &str) -> Option<Value> {
         let config = &self.config;
         Some(match path {
-            "slots.languages" => Value::List(config.slots.languages.to_vec()),
+            "profiles.bindings" => Value::List(config.profiles.bindings.clone()),
+            "profiles.1.kind" => Value::Text(config.profiles.profiles[0].kind.clone()),
+            "profiles.1.languages" => Value::List(config.profiles.profiles[0].languages.clone()),
+            "profiles.2.kind" => Value::Text(config.profiles.profiles[1].kind.clone()),
+            "profiles.2.languages" => Value::List(config.profiles.profiles[1].languages.clone()),
+            "profiles.3.kind" => Value::Text(config.profiles.profiles[2].kind.clone()),
+            "profiles.3.languages" => Value::List(config.profiles.profiles[2].languages.clone()),
             "slots.bindings" => Value::List(config.slots.bindings.clone()),
             "slots.shift_tap" => Value::Text(match config.slots.shift_tap {
                 ShiftTapMode::Forward => "forward".to_owned(),
                 ShiftTapMode::Swallow => "swallow".to_owned(),
             }),
-            "assembly.mode" => Value::Text(config.assembly.mode.clone()),
-            "assembly.members" => Value::List(config.assembly.members.clone()),
             "modes.u.enabled" => Value::Bool(config.modes.u.enabled),
             "modes.u.trigger" => Value::Text(config.modes.u.trigger.clone()),
             "modes.u.cjk_only" => Value::Bool(config.modes.u.cjk_only),
@@ -168,10 +172,32 @@ impl SettingsModel {
             self.config = snapshot;
             return Err(issue.message);
         }
-        if path == "assembly.members" && self.config.assembly.mode == "mixed" {
-            if let Err(message) = self.config.assembly_members() {
-                self.config = snapshot;
-                return Err(message);
+        if let Some(rest) = path.strip_prefix("profiles.") {
+            if rest == "bindings" {
+                if let Err(error) = SlotBindings::parse(&self.config.profiles.bindings) {
+                    self.config = snapshot;
+                    return Err(error.to_string());
+                }
+            } else if let Some((number, field)) = rest.split_once('.')
+                && matches!(field, "kind" | "languages")
+            {
+                if let Ok(number) = number.parse::<usize>() {
+                    if let Some(index) = number.checked_sub(1) {
+                        if index < self.config.profiles.profiles.len() {
+                            let valid = if field == "kind" {
+                                self.config.profile_kind(index).map(|_| ())
+                            } else {
+                                self.config
+                                    .profile_kind(index)
+                                    .and_then(|_| self.config.profile_slots(index).map(|_| ()))
+                            };
+                            if let Err(message) = valid {
+                                self.config = snapshot;
+                                return Err(message);
+                            }
+                        }
+                    }
+                }
             }
         }
         if (path == "modes.u.trigger" || path == "modes.v.trigger")
@@ -197,11 +223,21 @@ impl SettingsModel {
     fn apply(&mut self, path: &str, value: Value) -> Result<(), String> {
         let config = &mut self.config;
         match (path, value) {
-            ("slots.languages", Value::List(values)) => {
-                let array: [String; 3] = values
-                    .try_into()
-                    .map_err(|_| "需要恰好三个槽位".to_owned())?;
-                config.slots.languages = array;
+            ("profiles.bindings", Value::List(values)) => {
+                SlotBindings::parse(&values).map_err(|error| error.to_string())?;
+                config.profiles.bindings = values;
+            }
+            ("profiles.1.kind", Value::Text(text)) => config.profiles.profiles[0].kind = text,
+            ("profiles.1.languages", Value::List(values)) => {
+                config.profiles.profiles[0].languages = values
+            }
+            ("profiles.2.kind", Value::Text(text)) => config.profiles.profiles[1].kind = text,
+            ("profiles.2.languages", Value::List(values)) => {
+                config.profiles.profiles[1].languages = values
+            }
+            ("profiles.3.kind", Value::Text(text)) => config.profiles.profiles[2].kind = text,
+            ("profiles.3.languages", Value::List(values)) => {
+                config.profiles.profiles[2].languages = values
             }
             ("slots.bindings", Value::List(values)) => {
                 SlotBindings::parse(&values).map_err(|error| error.to_string())?;
@@ -211,8 +247,6 @@ impl SettingsModel {
                 config.slots.shift_tap =
                     ShiftTapMode::parse(&text).ok_or_else(|| "未知的 Shift 处理方式".to_owned())?;
             }
-            ("assembly.mode", Value::Text(text)) => config.assembly.mode = text,
-            ("assembly.members", Value::List(values)) => config.assembly.members = values,
             ("modes.u.enabled", Value::Bool(value)) => config.modes.u.enabled = value,
             ("modes.u.trigger", Value::Text(text)) => config.modes.u.trigger = text,
             ("modes.u.cjk_only", Value::Bool(value)) => config.modes.u.cjk_only = value,
@@ -424,19 +458,36 @@ mod tests {
     }
 
     #[test]
-    fn editing_slots_requires_three_languages() {
+    fn editing_profiles_validates_kind_and_languages() {
         let (_dir, mut model) = model();
         assert!(
             model
-                .set("slots.languages", Value::List(vec!["zh".to_owned()]))
+                .set(
+                    "profiles.1.languages",
+                    Value::List(vec!["zh".to_owned(), "ja".to_owned()])
+                )
                 .is_err()
         );
         model
             .set(
-                "slots.languages",
+                "profiles.1.languages",
                 Value::List(vec!["zh".to_owned(), "ja".to_owned(), "en".to_owned()]),
             )
             .expect("three slots");
+        model
+            .set("profiles.2.kind", Value::Text("1+1".to_owned()))
+            .expect("pair");
+        assert!(
+            model
+                .set("profiles.2.languages", Value::List(vec!["zh".to_owned()]))
+                .is_err()
+        );
+        model
+            .set(
+                "profiles.2.languages",
+                Value::List(vec!["zh".to_owned(), "en".to_owned()]),
+            )
+            .expect("two distinct languages");
     }
 
     #[test]
@@ -451,6 +502,22 @@ mod tests {
         assert!(
             model
                 .set("modes.v.trigger", Value::Text("alt+u".to_owned()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn profile_switching_bindings_validate() {
+        let (_dir, mut model) = model();
+        model
+            .set(
+                "profiles.bindings",
+                Value::List(vec!["ctrl+space=cycle".to_owned()]),
+            )
+            .expect("mode binding");
+        assert!(
+            model
+                .set("profiles.bindings", Value::List(vec!["nope".to_owned()]))
                 .is_err()
         );
     }

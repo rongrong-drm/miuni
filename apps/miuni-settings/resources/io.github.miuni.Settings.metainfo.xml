@@ -8,7 +8,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT OR Apache-2.0</project_license>
   <description>
-    <p>Miuni 设置用于编辑 Miuni 输入法的配置、个人词库与候选窗口外观。界面针对 Wayland 与 niri 的平铺窗口设计，不做 X11 回退。</p>
+    <p>Miuni 设置用于启用或停用 Miuni 输入法守护进程，并编辑配置、个人词库与候选窗口外观。界面针对 Wayland 与 niri 的平铺窗口设计，不做 X11 回退。安装包会把它作为桌面应用与输入法一起安装到应用程序菜单。</p>
   </description>
   <launchable type="desktop-id">io.github.miuni.Settings.desktop</launchable>
   <url type="homepage">https://github.com/rongrong-drm/miuni</url>
@@ -24,6 +24,7 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.0-beta.3" date="2026-12-15"/>
     <release version="0.1.0" date="2026-12-14"/>
   </releases>
   <requires>

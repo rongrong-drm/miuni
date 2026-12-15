@@ -11,6 +11,7 @@ members = [
     "crates/miuni-settings-core",
     "crates/miuni-ui",
     "crates/miuni-cjk",
+    "crates/miuni-data",
     "crates/miuni-dict",
     "crates/miuni-pinyin",
     "crates/miuni-wubi",
@@ -43,6 +44,7 @@ miuni-config = { path = "crates/miuni-config" }
 miuni-settings-core = { path = "crates/miuni-settings-core" }
 miuni-ui = { path = "crates/miuni-ui" }
 miuni-cjk = { path = "crates/miuni-cjk" }
+miuni-data = { path = "crates/miuni-data" }
 miuni-dict = { path = "crates/miuni-dict" }
 miuni-pinyin = { path = "crates/miuni-pinyin" }
 miuni-wubi = { path = "crates/miuni-wubi" }

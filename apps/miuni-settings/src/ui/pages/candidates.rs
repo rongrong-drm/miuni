@@ -128,13 +128,13 @@ impl CandidatesPage {
                 &imp.font_row,
                 &imp.clear_font_button,
                 "candidates.font",
-                gettext("恢复内置 MiSans Medium"),
+                gettext("恢复默认 MiSans Medium"),
             ),
             (
                 &imp.japanese_font_row,
                 &imp.clear_japanese_font_button,
                 "candidates.japanese_font",
-                gettext("恢复内置 Noto Sans CJK JP"),
+                gettext("恢复默认 Noto Sans CJK JP"),
             ),
         ] {
             labels::apply_row(&**row, path);
@@ -221,7 +221,7 @@ impl SettingsPage for CandidatesPage {
 
         let font = controller.get_text("candidates.font");
         imp.font_row.set_subtitle(&if font.trim().is_empty() {
-            gettext("内置 MiSans Medium")
+            gettext("随应用安装的 MiSans Medium（默认）")
         } else {
             row::display_path(&font)
         });
@@ -229,7 +229,7 @@ impl SettingsPage for CandidatesPage {
         let japanese_font = controller.get_text("candidates.japanese_font");
         imp.japanese_font_row
             .set_subtitle(&if japanese_font.trim().is_empty() {
-                gettext("内置 Noto Sans CJK JP")
+                gettext("随应用安装的 Noto Sans CJK JP（默认）")
             } else {
                 row::display_path(&japanese_font)
             });

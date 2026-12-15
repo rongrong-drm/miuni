@@ -142,7 +142,7 @@ impl SettingsPage for JapanesePage {
         row::refresh_switch(&imp.kyujitai_row, &controller, "ja.kyujitai");
         let dictionary = controller.get_text("ja.dictionary");
         let subtitle = if dictionary.trim().is_empty() {
-            gettext("内置全量 Mozc 词典")
+            gettext("随应用安装的全量 Mozc 词典")
         } else {
             row::display_path(&dictionary)
         };

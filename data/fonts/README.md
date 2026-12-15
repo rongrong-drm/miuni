@@ -1,8 +1,9 @@
-# 内置候选字体
+# 随应用安装的候选字体
 
-这些字体通过 `include_bytes!` 编译进 `miuni-ui`，守护进程启动时直接使用，
-不再依赖系统字体查找。只有显式配置 `candidates.font` / `candidates.japanese_font`
-或设置 `MIUNI_FONT` / `MIUNI_JA_FONT` 时才会覆盖内置主字体。
+这些字体随发行包安装为数据文件（通常位于 `/usr/share/fonts/miuni/`），不会通过
+`include_bytes!` 编译进二进制。守护进程启动时直接读取这些文件，源码运行时使用仓库的
+`data/fonts/`。只有显式配置 `candidates.font` / `candidates.japanese_font` 或设置
+`MIUNI_FONT` / `MIUNI_JA_FONT` 时才会覆盖默认主字体；`MIUNI_FONT_DIR` 可指定其他字体目录。
 
 | 文件 | 用途 | 版权 / 许可证 |
 | --- | --- | --- |
@@ -22,4 +23,4 @@
   `data/README.md` 已注明。
 - 如果单独重新分发这些字体文件，请先确认上游许可证；本项目的 MIT/Apache
   许可证不覆盖字体本身。
-- 字体体积较大（约 58MB），会随守护进程二进制一起分发。
+- 字体体积较大（约 58MB），会随安装包一起安装到字体目录。

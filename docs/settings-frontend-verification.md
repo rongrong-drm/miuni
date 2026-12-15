@@ -89,7 +89,7 @@ Private_Clean 12112 kB
 ## 8. 功能冒烟
 
 - 通过 GAction（`org.gtk.Actions.Activate`）实际触发 `save`，生成完整
-  `config.toml`（schema v5，1097 字节），内容可被 `Config::from_toml` 往返解析。
+  `config.toml`（schema v6），内容可被 `Config::from_toml` 往返解析。
 - `about` 打开 `AdwAboutWindow`；`quit` 正常退出。
 - 输入法协议探针在后台线程连接第二个 Wayland 连接，检测到
   `zwp_input_method_manager_v2`、`zwp_text_input_manager_v3`、`zwlr_layer_shell_v1`。
@@ -103,22 +103,24 @@ Private_Clean 12112 kB
 （`.github/workflows/settings.yml`），未在本地跑过。核心 crate 已与 GTK 完全分离，
 miri/valgrind 只针对 `miuni-settings-core`。
 
-## 8.1 内置候选字体
+## 8.1 随应用安装的候选字体
 
-候选字体不再依赖系统查找：
+候选字体由安装包安装到 `/usr/share/fonts/miuni/`（源码运行时读取 `data/fonts/`），
+守护进程启动后自动作为默认字体使用，不编译进二进制：
 
 ```text
-candidate font zh: <built-in>/MiSans-Medium.ttf (collection index 0)
-candidate font ja: <built-in>/NotoSansCJKjp-Regular.otf (collection index 0)
+candidate font zh: /usr/share/fonts/miuni/MiSans-Medium.ttf (collection index 0)
+candidate font ja: /usr/share/fonts/miuni/NotoSansCJKjp-Regular.otf (collection index 0)
 ```
 
-- MiSans/Noto 缺字时逐字回退到内置落尘无衬（Lorchin Sans）P0/P2
-  （`data/fonts/LorchinSansP0_merge_glyphs.ttf`、`LorchinSansP2_merge_glyphs.ttf`）。
-- `miuni-ui` 用 `include_bytes!` 把 `data/fonts/MiSans-Medium.ttf` 与
-  `data/fonts/NotoSansCJKjp-Regular.otf` 编进二进制。
-- 查找顺序：显式配置路径 → 环境变量 → 内置字体 → 系统字体兜底。
-- `miuni-ui` 新增测试：默认使用内置字体；中文与日文字面渲染出的“直”像素不同。
-- 守护进程 release 二进制因此从约 3MB 增至 29MB；设置前端仍为 1.8MB（不依赖字体）。
+- MiSans/Noto 缺字时逐字回退到随应用安装的落尘无衬（Lorchin Sans）P0/P2
+  （`LorchinSansP0_merge_glyphs.ttf`、`LorchinSansP2_merge_glyphs.ttf`）。
+- `miuni-ui` 用 `miuni-data::font_path` 在运行时定位数据文件，不使用 `include_bytes!`。
+- 查找顺序：显式配置路径 → 环境变量（`MIUNI_FONT` / `MIUNI_JA_FONT`）→ 随应用安装的字体
+  （`MIUNI_FONT_DIR` 可覆盖目录）→ 系统字体兜底。
+- `miuni-ui` 测试：默认使用随应用安装的字体；中文与日文字面渲染出的“直”像素不同。
+- 词库同样作为数据文件安装到 `/usr/share/miuni/dicts/`，不编入守护进程；可用
+  `MIUNI_DATA_DIR` 覆盖数据目录。
 - 许可证：`data/licenses/MiSans-LICENSE.txt`、`data/licenses/NotoSansCJK-OFL.txt`、
   `data/licenses/LorchinSans-WTFPL.txt`。关于窗口已注明使用 MiSans、Noto Sans CJK JP
   与落尘无衬（Lorchin Sans）。

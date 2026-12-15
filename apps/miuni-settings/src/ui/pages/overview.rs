@@ -1,6 +1,6 @@
 //! Overview: session, protocol and configuration health.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -22,6 +22,8 @@ mod imp {
     #[derive(Default, gtk::CompositeTemplate)]
     #[template(resource = "/io/github/miuni/Settings/ui/overview.ui")]
     pub struct OverviewPage {
+        #[template_child]
+        pub power_switch: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub row_session: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -70,6 +72,8 @@ mod imp {
         pub row_defaults: TemplateChild<adw::ActionRow>,
         pub controller: RefCell<Option<SettingsController>>,
         pub monitor_rows: RefCell<Vec<adw::ActionRow>>,
+        pub power_busy: Cell<bool>,
+        pub power_updating: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -124,6 +128,25 @@ impl OverviewPage {
         self.populate_monitors();
         self.refresh();
 
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            self.imp().power_switch.set_sensitive(false);
+            self.imp()
+                .power_switch
+                .set_subtitle(&gettext("Flatpak 沙箱内无法管理宿主机输入法"));
+        } else {
+            self.imp().power_switch.connect_active_notify(glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |row| {
+                    let imp = page.imp();
+                    if imp.power_updating.get() || imp.power_busy.get() {
+                        return;
+                    }
+                    page.set_daemon_power(row.is_active());
+                }
+            ));
+        }
+
         let weak = self.downgrade();
         controller.run_background(
             |_cancellable| {
@@ -138,6 +161,19 @@ impl OverviewPage {
                 }
             },
         );
+
+        let weak = self.downgrade();
+        glib::timeout_add_seconds_local(2, move || {
+            let Some(page) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let imp = page.imp();
+            if !imp.power_busy.get() && imp.power_switch.is_sensitive() {
+                let pid = platform::process::daemon_pid();
+                page.apply_daemon_pid(pid);
+            }
+            glib::ControlFlow::Continue
+        });
 
         self.imp().copy_path_button.connect_clicked(glib::clone!(
             #[weak(rename_to = page)]
@@ -294,6 +330,11 @@ impl OverviewPage {
             imp.row_protocol
                 .set_subtitle(&gettext("合成器未暴露 zwp_input_method_manager_v2"));
         }
+        self.apply_daemon_pid(pid);
+    }
+
+    fn apply_daemon_pid(&self, pid: Option<u32>) {
+        let imp = self.imp();
         match pid {
             Some(pid) => {
                 set_status(
@@ -301,11 +342,58 @@ impl OverviewPage {
                     &format!("{} {pid}", gettext("运行中")),
                     "status-ok",
                 );
+                imp.power_updating.set(true);
+                imp.power_switch.set_active(true);
+                imp.power_updating.set(false);
+                if !imp.power_busy.get() {
+                    imp.power_switch
+                        .set_subtitle(&format!("{} · PID {pid}", gettext("运行中")));
+                }
             }
             None => {
                 set_status(&imp.daemon_status, &gettext("未运行"), "status-warning");
+                imp.power_updating.set(true);
+                imp.power_switch.set_active(false);
+                imp.power_updating.set(false);
+                if !imp.power_busy.get() {
+                    imp.power_switch.set_subtitle(&gettext("已停止"));
+                }
             }
         }
+    }
+
+    fn set_daemon_power(&self, enabled: bool) {
+        let imp = self.imp();
+        if imp.power_busy.replace(true) {
+            return;
+        }
+        imp.power_switch.set_sensitive(false);
+        imp.power_switch.set_subtitle(&gettext(if enabled {
+            "正在启动…"
+        } else {
+            "正在停止…"
+        }));
+        let weak = self.downgrade();
+        self.controller().run_background(
+            move |_cancellable| platform::process::set_daemon_enabled(enabled),
+            move |result| {
+                let Some(page) = weak.upgrade() else {
+                    return;
+                };
+                let imp = page.imp();
+                imp.power_busy.set(false);
+                let flatpak = std::env::var_os("FLATPAK_ID").is_some();
+                imp.power_switch.set_sensitive(!flatpak);
+                match result {
+                    Ok(pid) => page.apply_daemon_pid(pid),
+                    Err(error) => {
+                        page.controller()
+                            .toast(format!("{}: {error}", gettext("切换输入法失败")), false);
+                        page.apply_daemon_pid(platform::process::daemon_pid());
+                    }
+                }
+            },
+        );
     }
 
     fn issues_text(&self) -> (usize, Vec<String>) {

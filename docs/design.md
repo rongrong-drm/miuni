@@ -1,6 +1,6 @@
 # Miuni 输入法架构草案
 
-> 状态：M1 已实现；M2 罗马字与 Mozc 词典转换、M3 自然码双拼、M4 五笔引擎、M5 三语言加权混合与热重载、U/V 临时模式、个人词库与候选菜单已接入。中文内置 MIT 基础词库与万象拼音核心词库（CC BY 4.0），五笔默认使用内置水杉输入法 98 五笔词库（GPL-3.0 及上游通知），日文内置全量 Mozc 词典，均随应用分发。已确定：niri、自然码双拼、同一组字段内的中/日/英混合分词、逐项记录上游与许可证并提供通用导入器。所有东亚文字统一按 Unicode 18.0 CJK 统一表意文字区段处理。
+> 状态：M1 已实现；M2 罗马字与 Mozc 词典转换、M3 自然码双拼、M4 五笔引擎、M5 三语言加权混合与热重载、U/V 临时模式、个人词库与候选菜单已接入。中文默认使用随应用安装的 MIT 基础词库与万象拼音核心词库（CC BY 4.0），五笔默认使用随应用安装的水杉输入法 98 五笔词库（GPL-3.0 及上游通知），日文默认使用随应用安装的全量 Mozc 词典；这些词库与候选字体作为安装包的数据文件安装到系统目录，不在编译时嵌入二进制。已确定：niri、自然码双拼、同一组字段内的中/日/英混合分词、逐项记录上游与许可证并提供通用导入器。所有东亚文字统一按 Unicode 18.0 CJK 统一表意文字区段处理。
 
 ## 1. 目标
 
@@ -247,6 +247,36 @@ miuni-daemon --slots zh,ja,en --shift-tap forward
 miuni-daemon --slots zh,ja,en --shift-tap swallow
 ```
 
+### 3.4.2 三种可自定义输入模式
+
+`[profiles]` 定义三个输入模式，`profiles.bindings` 默认 `ctrl+space=cycle` 在
+模式 1/2/3 之间循环切换。每种模式由 `kind` 和 `languages` 组成：
+
+```toml
+[profiles]
+bindings = ["ctrl+space=cycle"]
+
+[profiles.1]
+kind = "1+1+1"          # 三单语言槽位
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
+
+[profiles.2]
+kind = "2+1"            # 中英混合，Shift 切换对/单
+languages = ["zh:1.0", "en:1.2", "ja:0.8"]
+
+[profiles.3]
+kind = "mixed"          # 最多三语言同段加权混合
+languages = ["zh:1.0", "ja:0.8", "en:1.2"]
+```
+
+- `kind = "1+1"`：恰好 2 种不同语言在同一段 preedit 内混合。
+- `kind = "1+1+1"`：3 个独立单语言槽位，`slots.bindings`（默认 Shift 单击）轮换，允许重复语言。
+- `kind = "2+1"`：前两种语言组成二元混合对，第三种为单独语言；`slots.bindings` 在
+  混合对与单独语言之间切换（逻辑槽位 `0` 为混合对，`1` 为单独语言）。
+- `kind = "mixed"`：最多 3 种不同的加权语言在同一段 preedit 内混合。
+- 切换模式或内部槽位时先把候选框当前选中的候选（默认 1 号）提交，再切换并清空组字缓冲。
+- 1+1 与 mixed 模式没有内部槽位，忽略 `slots.bindings`。
+
 ## 3.5 CJK 统一表意文字标准
 
 所有东亚文字模块（中文、日文汉字、韩文汉字、越南喃字、方块壮字等）只按
@@ -286,15 +316,16 @@ JIS 等国家子集：
 
 ## 3.7 混合拼装与热重载
 
-`assembly.mode` 有两种形态：
+`profiles.*.kind` 有四种形态，三个模式各自独立配置并共享同一个按需加载的模块集合：
 
-- `slots`：1+1+1 独立单语言槽位，Shift 切换，只有 active 槽位参与解码。
-- `mixed`：`assembly.members = ["zh:1.0", "ja:0.8", "en:1.2"]`，所有成员在同一段
-  preedit 内竞争。成员解析成 `LanguageSlot`，交给 `Assembly::try_new`，权重由
-  解码器的 language-run prior 和 switch penalty 共同生效。最多 3 种，不允许重复。
+- `1+1`：两种语言在同一段 preedit 内竞争；成员作为 `LanguageSlot` 交给
+  `Assembly::try_new`，权重沿解码代价生效。
+- `1+1+1`：独立单语言槽位，内部 `slots.bindings` 切换，只有 active 槽位参与解码。
+- `2+1`：前两种语言混合成一个二元拼装，第三种语言为单独状态，由 `slots.bindings` 切换。
+- `mixed`：最多 3 种不同语言在同一段 preedit 内竞争，权重由 language-run prior 和
+  switch penalty 生效。
 
-mixed 模式下槽位切换被禁用，因为“用哪种语言”已由权重和格解码决定；需要传统
-单语言体验时切回 `slots`。
+`profiles.bindings` 切换模式；1+1 与 mixed 模式没有内部槽位，忽略 `slots.bindings`。
 
 热重载采用**按键/激活时检查 mtime**，而不是单独的 inotify 线程：
 
@@ -321,8 +352,8 @@ mixed 模式下槽位切换被禁用，因为“用哪种语言”已由权重�
 
 触发键：
 
-- `modes.u.trigger` / `modes.v.trigger`，默认 `ctrl+u` / `ctrl+v`。
-- 支持组合键和单独按键；单独按键只在组字缓冲为空时生效，避免打断拼音。
+- `modes.u.trigger` / `modes.v.trigger`，默认 `enter+u` / `enter+v`（按住 Enter 再按 U/V）。
+- 支持组合键、双键 leader 组合（如 `enter+u`）和单独按键；单独按键只在组字缓冲为空时生效，避免打断拼音。
 - 触发键必须能解析成 chord，`shift-tap` 这类修饰键单击不能用于模式。
 - U/V 不能使用同一个触发键。
 - 模式触发优先于普通按键和槽位绑定；进入模式时先提交当前候选。
@@ -348,6 +379,14 @@ Wayland，便于单测。新增模式只需加一个 `InputMode` 变体、候选
 - CLI：`miuni-dict user create/import/add/list/delete/rename/remove`。
 - 热重载监听根目录、每个 `dict.tsv` 和 `meta.toml`。
 
+候选窗口与按键：
+
+- 候选按 `candidates.page_size` 分页显示（默认 5 条/页），编号从当前页 1 开始。
+- `↑` / `↓` 在当前页内移动选中项，`←` / `→` 翻到上一页/下一页并选中首页候选；
+  组字时这些方向键被输入法消费，不移动应用光标。
+- 长按 `Backspace` 根据 grab 的 `repeat_info` 连续删除；组字清空后剩余重复按键继续透传
+  到应用，实现连续退格。
+
 候选菜单：
 
 - 右键候选词打开两行菜单：删除、置顶；左键候选词直接提交。
@@ -364,8 +403,8 @@ Wayland，便于单测。新增模式只需加一个 `InputMode` 变体、候选
 - 删除：从所有个人词库移除该 surface。
 - 置顶：把当前原始编码和候选 surface 写入 `user_dict.default`，权重
   `USER_TOP_WEIGHT`。
-- **系统词库保护**：`collect_system_surfaces()` 汇总内置拼音词库（MIT + 万象）、
-  内置或配置的水杉/自定义五笔码表、内置或配置的 Mozc 词库和英文词表；只要 surface 在其中，删除和置顶都
+- **系统词库保护**：`collect_system_surfaces()` 汇总随应用安装的拼音词库（MIT + 万象）、
+  安装或配置的水杉/自定义五笔码表、安装或配置的 Mozc 词库和英文词表；只要 surface 在其中，删除和置顶都
   拒绝执行，只打印提示。这样系统词条不会被个人词库“删掉”或强行置顶。
 - 操作后重建协调器并重新分析当前缓冲区，删除的候选立即消失，置顶的候选立即
   升到首位。
@@ -398,8 +437,9 @@ Wayland，便于单测。新增模式只需加一个 `InputMode` 变体、候选
 ```
 
 候选窗口作为独立 UI 模块：使用 niri 的 input-method popup，不参与输入法逻辑。
-候选按语言选择字体：中文默认内置 MiSans，日文默认内置 Noto Sans CJK JP，MiSans/Noto
-缺字时逐字回退到内置落尘无衬（Lorchin Sans）P0/P2；避免同一个
+候选按语言选择字体：中文默认使用随应用安装的 MiSans，日文默认使用 Noto Sans CJK JP，MiSans/Noto
+缺字时逐字回退到落尘无衬（Lorchin Sans）P0/P2；字体文件安装在 `/usr/share/fonts/miuni/`，
+由 `miuni-data` 在运行时定位，不编译进二进制；避免同一个
 Unicode 码位在中日字形标准下混淆。
 
 ## 5. 模块接口方向
@@ -554,9 +594,9 @@ path_cost =
 - 词组编码按五笔词组规则生成或导入（引擎支持词条，词组码表待做）。
 - 五笔 86、98 等作为独立版本文案和数据，不改变核心模块接口；`WubiVersion`
   只描述最大码长等版本属性，码表是纯数据。
-- 默认使用内置的水杉输入法 98 五笔词库（`data/wubi-shuishan.tsv`，来自
-  `metasequoiaime/msime-dictionary`，按 GPL-3.0 与上游通知分发）；`zh.wubi.table`
-  非空时替换为自有许可码表。
+- 默认使用随应用安装的水杉输入法 98 五笔词库（`data/wubi-shuishan.tsv` 安装到
+  `/usr/share/miuni/dicts/`，来自 `metasequoiaime/msime-dictionary`，按 GPL-3.0 与上游通知分发）；
+  `zh.wubi.table` 非空时替换为自有许可码表。
 - 字根拆分规则可用于扩展，但第一版不必先实现完整拆分引擎。
 
 ### 7.3 日文 romaji
@@ -650,7 +690,7 @@ code -> [Entry { surface, cost, frequency, pos, annotation }]
 | 全拼（词语） | 万象拼音核心词库（`amzxyz/rime-wanxiang-data` 七份词表合并） | CC BY 4.0，署名 amzxyz，单独文件、保留许可与改动说明 |
 | 五笔 98 | 水杉输入法词库（`metasequoiaime/msime-dictionary` 98 五笔主表、Fcitx 补充与词组表） | GPL-3.0 及上游通知，保留原始源文件与许可证 |
 | 五笔 86 | KyleBing/rime-wubi86-jidian | 当前上游为 MIT，需固定提交 |
-| 日文 | Mozc OSS dictionary（全量内置） | BSD-3-Clause，保留 IPAdic 等通知 |
+| 日文 | Mozc OSS dictionary（全量随包安装） | BSD-3-Clause，保留 IPAdic 等通知 |
 | 英文 | Unlicense 词表 + MIT 频率数据 | Unlicense / MIT |
 
 每个数据源必须单独记录上游仓库、提交、文件哈希、许可证全文和修改说明。不能把不同许可证的词典混在一个文件后只标项目总许可证。
@@ -759,26 +799,26 @@ miuni/
 ### M2：日文与同段混合（已实现）
 
 - 日文 romaji 状态机与假名转换（已实现，三种标准兼容，片假名模式已实现）。
-- Mozc 词典与假名 → 汉字候选（已实现，全量词库内置于 `data/ja-mozc.tsv`；`ja.dictionary` 可替换）。
+- Mozc 词典与假名 → 汉字候选（已实现，全量词库随包安装为 `ja-mozc.tsv`；`ja.dictionary` 可替换）。
 - 英文 + 日文同段混合分词（格解码已支持）。
 
 ### M3：自然码双拼（已实现）
 
 - 自然码规则表（已实现）。
-- 拼音词典（已实现，内置 MIT 基础词库 72,994 行 + 万象拼音核心词库约 173 万行；`miuni-dict -l zh` 可追加）。
+- 拼音词典（已实现，随包安装 MIT 基础词库 72,994 行 + 万象拼音核心词库约 173 万行；`miuni-dict -l zh` 可追加）。
 - 中文 standalone（已实现）。
 - 中文 + 英文同段混合（已实现并测试）。
 
 ### M4：五笔 98（引擎已实现）
 
-- 98 版码表与词组规则（已实现：默认内置水杉输入法 98 五笔词库，可用
+- 98 版码表与词组规则（已实现：默认使用随包安装的水杉输入法 98 五笔词库，可用
   `zh.wubi.table` 替换）。
 - 五笔 standalone（引擎已接入，默认开箱即用）。
 - 中文双拼 + 五笔 + 英文混合（格解码已支持，待补黄金用例）。
 
 ### M5：三语言加权拼装（已实现）
 
-- 中/日/英同一段混合（`assembly.mode = "mixed"`）。
+- 中/日/英同一段混合（`profiles.N.kind = "mixed"`）与三模式 `Ctrl+Space` 切换。
 - 语言权重、上下文修正、语言切换代价。
 - 2–3 语言拼装与热重载（mtime 检查，按键/激活时应用）。
 

@@ -6,7 +6,7 @@
 - 应用名：Miuni 设置（`miuni-settings`）
 - App ID：`io.github.miuni.Settings`
 - 源码路径：`apps/miuni-settings`
-- 应用类型：配置/词典管理窗口工具
+- 应用类型：输入法开关/配置/词典管理窗口工具；安装包将桌面入口、图标与输入法一起装入 `/usr/share/applications`，并安装 systemd 用户服务 `miuni-daemon.service`
 - UI：GTK 4.24, libadwaita 1.10（crate：`gtk4` 0.11 / `libadwaita` 0.9）
 - UI 描述：`apps/miuni-settings/resources/ui/*.blp`（Blueprint），构建时由
   `blueprint-compiler` 编译为 GtkBuilder `.ui` 并打包进 GResource；没有安装
@@ -160,6 +160,19 @@ thiserror = "2"
 - `gdk4-wayland` 只引入 Wayland 协议；
 - 应用入口 `gdk::set_allowed_backends(&["wayland"])`；
 - CI 断言 `cargo tree | grep -i x11` 为空。
+
+## 4.1 图形化输入法开关
+
+概览页顶部提供“启用 Miuni 输入法”开关，用于直接管理守护进程：
+
+- 打开时立即启动 `miuni-daemon`；若软件包安装的 `/usr/lib/systemd/user/miuni-daemon.service`
+  存在且 systemd 用户实例可用，则通过 `systemctl --user enable --now` 启用并持久化；
+  否则以后台分离进程启动并写入 XDG 自启动桌面项。
+- 关闭时停止守护进程（systemd 或 `SIGTERM`），并关闭自启动。
+- 开关状态每 2 秒从 `/proc` 刷新，与外部手动启动/停止的 `miuni-daemon` 保持一致。
+- Flatpak 沙箱内无法管理宿主机守护进程，开关会禁用并说明原因。
+- 注意：没有 systemd 的 niri 会话若不读取 XDG 自启动，仍需在 niri 配置中使用
+  `spawn-at-startup "miuni-daemon"` 让守护进程随会话启动。
 
 ## 5. niri / Wayland 约束落实
 

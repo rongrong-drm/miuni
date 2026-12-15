@@ -7,3 +7,4 @@ rust-version.workspace = true
 
 [dependencies]
 fontdue = { workspace = true }
+miuni-data = { workspace = true }

@@ -8,6 +8,18 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <requires lib="gtk" version="4.0"/>
   <template class="MiuniOverviewPage" parent="AdwPreferencesPage">
     <child>
+      <object class="AdwPreferencesGroup" id="power_group">
+        <property name="title" translatable="yes">输入法开关</property>
+        <property name="description" translatable="yes">启用后立即启动 miuni-daemon，并在登录时自动启动；关闭后停止守护进程。</property>
+        <child>
+          <object class="AdwSwitchRow" id="power_switch">
+            <property name="title" translatable="yes">启用 Miuni 输入法</property>
+            <property name="subtitle" translatable="yes">正在检测守护进程状态…</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwPreferencesGroup" id="status_group">
         <property name="title" translatable="yes">运行状态</property>
         <child>

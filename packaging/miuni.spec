@@ -13,16 +13,17 @@
 # Defaults; packaging/build-packages.sh overrides each of these with
 # `rpmbuild --define ...`, so only set them when they are missing.
 %{!?miuni_arch: %global miuni_arch x86_64}
-%{!?miuni_version: %global miuni_version 0.1.0~beta.1}
+%{!?miuni_version: %global miuni_version 0.1.0~beta.3}
 %{!?miuni_stage: %global miuni_stage /tmp/miuni-stage}
 %{!?miuni_url: %global miuni_url https://github.com/rongrong-drm/miuni}
 %{!?miuni_untested: %global miuni_untested 0}
 %{!?miuni_bindir_list: %global miuni_bindir_list miuni-daemon miuni-settings miuni-dict miuni-probe}
+%{!?miuni_with_settings: %global miuni_with_settings 0}
 
 Name:           miuni
 Version:        %{miuni_version}
 Release:        1%{?dist}
-Summary:        Miuni input method (Wayland / niri only, early prototype)
+Summary:        Miuni input method (Wayland / niri)
 License:        MIT OR Apache-2.0
 URL:            %{miuni_url}
 # Do not set BuildArch here: rpmbuild cross-builds aarch64 from x86_64 only
@@ -31,31 +32,28 @@ URL:            %{miuni_url}
 # The stage tree is already complete; nothing is compiled here.
 AutoReqProv:    no
 Requires:       libxkbcommon
-%if "%{miuni_arch}" == "x86_64"
+%if "%{miuni_with_settings}" == "1"
 Requires:       gtk4
 Requires:       libadwaita
 %endif
 
 %description
-Miuni is an early prototype of a multi-language input method (Chinese,
-Japanese, English) that runs on Wayland without IBus, Fcitx or Rime. It exists
-to demonstrate modular mixed input: several language modules and dictionaries
-compete inside one preedit. It targets niri only and does not support X11 or
-XWayland.
+Miuni is a multi-language input method for Wayland (Chinese, Japanese, English)
+without IBus, Fcitx or Rime. Three customizable input modes (1+1, 1+1+1, 2+1,
+weighted mixed) switch with Ctrl+Space, with modular mixed input, pinyin,
+double pinyin, wubi, romaji, U/V modes, candidate paging/selection and personal
+dictionaries. It targets niri and does not support X11 or XWayland.
 
-THIS IS AN EARLY TEST BUILD. Most workflows are still rough, it is almost
-unusable as a daily input method, and it is NOT recommended for everyday use.
-
-Miuni 是一个不依赖 IBus / Fcitx / Rime 的 Wayland 多语言输入法初期原型
-（中文、日文、英文），目标合成器仅为 niri，不支持 X11 与 XWayland。本项目重在
-展示模块化混合输入的理念：多种语言模块与词典在同一段 preedit 内竞争、联合分词。
-当前仍是初期测试版，绝大多数流程都很粗糙，几乎不可用，不建议作为日常输入法。
+Miuni 是一个不依赖 IBus / Fcitx / Rime 的 Wayland 多语言输入法
+（中文、日文、英文）。支持三种可自定义输入模式（1+1、1+1+1、2+1、加权 mixed），
+使用 Ctrl+Space 切换；内置中英日混合输入、拼音/双拼/五笔/罗马字、U/V 模式、
+候选翻页与选词、个人词库等功能。目标合成器为 niri，不支持 X11 与 XWayland。
 
 Miuni は IBus / Fcitx / Rime に依存しない Wayland 向け多言語入力メソッド
-（中国語・日本語・英語）の初期プロトタイプです。複数の言語モジュールと辞書を
-同じ preedit 内で競合・統合分かち書きさせる「モジュール式混合入力」の考え方を
-示すことを目的としています。対象は niri のみで、X11 と XWayland には対応しません。
-これは初期テスト版であり、日常の入力メソッドとしてはほぼ使えません。
+（中国語・日本語・英語）です。3 つのカスタマイズ可能な入力モード
+（1+1・1+1+1・2+1・重み付き mixed）を Ctrl+Space で切り替え、混合入力、
+ピイン／ツーピン／五筆／ローマ字、U/V モード、候補ページ送り・選択、個人辞書に
+対応します。対象は niri のみで、X11 と XWayland には対応しません。
 %if "%{miuni_untested}" == "1"
 .
 WARNING: this aarch64 build has NOT been tested on real hardware.
@@ -79,7 +77,7 @@ cp -a %{miuni_stage}/. %{buildroot}/
 %{_bindir}/miuni-daemon
 %{_bindir}/miuni-dict
 %{_bindir}/miuni-probe
-%if "%{miuni_arch}" == "x86_64"
+%if "%{miuni_with_settings}" == "1"
 %{_bindir}/miuni-settings
 %{_datadir}/applications/io.github.miuni.Settings.desktop
 %{_datadir}/metainfo/io.github.miuni.Settings.metainfo.xml
@@ -87,12 +85,18 @@ cp -a %{miuni_stage}/. %{buildroot}/
 %{_datadir}/icons/hicolor/scalable/actions/io.github.miuni.Settings-symbolic.svg
 %endif
 %{_datadir}/miuni
+%{_datadir}/fonts/miuni
 %{_datadir}/doc/miuni
+/usr/lib/systemd/user/miuni-daemon.service
 
 %changelog
-* Mon Dec 14 2026 Miuni contributors - 0.1.0~beta.2-1
-- Second packaged prototype: fixes the niri 26.04 evdev/XKB keycode offset
-  that made typing impossible, adds layout logging, and updates packaging.
+* Tue Dec 15 2026 Miuni contributors - 0.1.0~beta.3-1
+- Add three customizable input modes switched with Ctrl+Space: 1+1, 1+1+1,
+  2+1 and weighted mixed, with configurable languages/weights.
+- Add 2+1 mode, candidate paging/selection arrows, held Backspace repeat,
+  Enter+U/V mode triggers, and settings UI updates.
+- Sync settings frontend, docs and packaging; English default README with
+  Chinese/Japanese links.
 - deb / rpm / pkg.tar.zst / apk / flatpak / AppImage, x86_64 and aarch64
   (aarch64 untested).
 - Wayland and niri only: no X11, no XWayland, no IBus / Fcitx.

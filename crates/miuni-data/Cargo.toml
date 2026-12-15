@@ -1,0 +1,7 @@
+[package]
+name = "miuni-data"
+description = "Locate packaged Miuni dictionaries and candidate fonts at runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true

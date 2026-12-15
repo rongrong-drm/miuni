@@ -23,4 +23,5 @@ miuni-variant = { workspace = true }
 wayland-client = { workspace = true }
 wayland-protocols = { workspace = true }
 xkbcommon = { workspace = true }
+libc = "0.2"
 tempfile = { workspace = true }

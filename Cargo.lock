@@ -804,6 +804,7 @@ version = "0.1.0"
 name = "miuni-daemon"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "miuni-cjk",
  "miuni-config",
  "miuni-core",
@@ -823,6 +824,10 @@ dependencies = [
  "wayland-protocols",
  "xkbcommon",
 ]
+
+[[package]]
+name = "miuni-data"
+version = "0.1.0"
 
 [[package]]
 name = "miuni-dict"
@@ -912,6 +917,7 @@ name = "miuni-pinyin"
 version = "0.1.0"
 dependencies = [
  "miuni-core",
+ "miuni-data",
  "miuni-dict",
  "miuni-module",
 ]
@@ -940,6 +946,7 @@ name = "miuni-romaji"
 version = "0.1.0"
 dependencies = [
  "miuni-core",
+ "miuni-data",
  "miuni-dict",
  "miuni-module",
 ]
@@ -981,6 +988,7 @@ name = "miuni-ui"
 version = "0.1.0"
 dependencies = [
  "fontdue",
+ "miuni-data",
 ]
 
 [[package]]
@@ -996,6 +1004,7 @@ name = "miuni-wubi"
 version = "0.1.0"
 dependencies = [
  "miuni-core",
+ "miuni-data",
  "miuni-dict",
  "miuni-module",
 ]

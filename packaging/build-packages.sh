@@ -15,9 +15,9 @@
 #             (always on for aarch64, and required for the musl .apk builds)
 #   --untested  mark this build as untested (aarch64 default)
 #
-# The aarch64 build never contains miuni-settings: cross building GTK4 /
-# libadwaita is out of scope, so the ARM64 packages ship the daemon and the
-# command line tools only.
+# Cross building GTK4 / libadwaita for aarch64 is out of scope, so the default
+# ARM64 packages ship the daemon and command line tools only. If a prebuilt
+# aarch64 miuni-settings binary is placed in --bindir, it is packaged too.
 #
 # The .apk must be built from a *musl* bindir (statically linked), because
 # Alpine has no glibc:
@@ -75,7 +75,7 @@ bindir=${bindir:-"$root/target/$triple/release"}
 # Debian / Arch accept "0.1.0-beta.1", rpm needs "~" instead of "-", Alpine
 # conventionally uses "_". Everything else is plain text, so keep them equal.
 base_version=${MIUNI_VERSION:-0.1.0}
-pre=${MIUNI_PRERELEASE:-beta.2}
+pre=${MIUNI_PRERELEASE:-beta.3}
 deb_version="${base_version}~${pre}"
 rpm_version="${base_version}~${pre}"
 pkg_version="${base_version}"        # + pkgrel below
@@ -86,9 +86,13 @@ plain_version="${base_version}-${pre}"
 repo_url=${MIUNI_URL:-https://github.com/rongrong-drm/miuni}
 
 # --- binaries ----------------------------------------------------------------
+with_settings=""
 binaries=(miuni-daemon miuni-dict miuni-probe)
-if [ "$arch" = x86_64 ] && [ -z "$minimal" ]; then
-    binaries=(miuni-daemon miuni-settings miuni-dict miuni-probe)
+if [ -z "$minimal" ]; then
+    if [ "$arch" = x86_64 ] || [ -x "$bindir/miuni-settings" ]; then
+        with_settings=1
+        binaries=(miuni-daemon miuni-settings miuni-dict miuni-probe)
+    fi
 fi
 
 for b in "${binaries[@]}"; do
@@ -100,32 +104,24 @@ for b in "${binaries[@]}"; do
 done
 
 # --- descriptions ------------------------------------------------------------
-summary_en="Miuni input method (Wayland / niri only, early prototype)"
-summary_zh="Miuni 输入法（仅支持 Wayland / niri，初期原型）"
-summary_ja="Miuni 入力メソッド（Wayland / niri のみ、初期プロトタイプ）"
+summary_en="Miuni input method (Wayland / niri)"
+summary_zh="Miuni 输入法（Wayland / niri）"
+summary_ja="Miuni 入力メソッド（Wayland / niri）"
 
-desc_en="Miuni is an early prototype of a multi-language input method (Chinese,
-Japanese, English) that runs on Wayland without IBus, Fcitx or Rime. It exists
-to demonstrate modular mixed input: several language modules and dictionaries
-compete inside one preedit. It targets niri only and does not support X11 or
-XWayland.
-.
-THIS IS AN EARLY TEST BUILD. Most workflows are still rough, it is almost
-unusable as a daily input method, and it is NOT recommended for everyday use."
+desc_en="Miuni is a multi-language input method for Wayland (Chinese, Japanese,
+English) without IBus, Fcitx or Rime. Three customizable input modes (1+1,
+1+1+1, 2+1, weighted mixed) switch with Ctrl+Space, with modular mixed input,
+pinyin/double pinyin/wubi/romaji, U/V modes, candidate paging/selection and
+personal dictionaries. It targets niri and does not support X11 or XWayland."
 desc_zh="Miuni 是一个不依赖 IBus / Fcitx / Rime 的 Wayland 多语言输入法
-初期原型（中文、日文、英文），目标合成器仅为 niri，不支持 X11 与 XWayland。
-.
-本项目重在展示模块化混合输入的理念：多种语言模块与词典在同一段 preedit 内
-竞争、联合分词。当前仍是初期测试版，绝大多数使用流程都很粗糙，几乎不可用，
-不建议作为日常输入法。"
+（中文、日文、英文）。支持三种可自定义输入模式（1+1、1+1+1、2+1、加权 mixed），
+使用 Ctrl+Space 切换；内置中英日混合输入、拼音/双拼/五笔/罗马字、U/V 模式、
+候选翻页与选词、个人词库等功能。目标合成器为 niri，不支持 X11 与 XWayland。"
 desc_ja="Miuni は IBus / Fcitx / Rime に依存しない Wayland 向け多言語入力
-メソッド（中国語・日本語・英語）の初期プロトタイプです。複数の言語モジュールと
-辞書を同じ preedit 内で競合・統合分かち書きさせる「モジュール式混合入力」の
-考え方を示すことを目的としています。対象は niri のみで、X11 と XWayland には
-対応しません。
-.
-これは初期テスト版です。ほとんどの操作はまだ粗く、日常の入力メソッドとしては
-ほぼ使えません。常用目的には推奨しません。"
+メソッド（中国語・日本語・英語）です。3 つのカスタマイズ可能な入力モード
+（1+1・1+1+1・2+1・重み付き mixed）を Ctrl+Space で切り替え、混合入力、
+ピイン／ツーピン／五筆／ローマ字、U/V モード、候補ページ送り・選択、個人辞書に
+対応します。対象は niri のみで、X11 と XWayland には対応しません。"
 
 # ARM64 is explicitly flagged: nobody has run it on real hardware yet.
 if [ -n "$untested" ]; then
@@ -141,7 +137,7 @@ WARNING: this aarch64 build has NOT been tested on real hardware."
 fi
 
 depends_common="libxkbcommon0"
-if [ "$arch" = x86_64 ] && [ -z "$minimal" ]; then
+if [ -n "$with_settings" ]; then
     depends_common="libxkbcommon0, libgtk-4-1, libadwaita-1-0, libglib2.0-0"
 fi
 
@@ -159,6 +155,9 @@ stage_tree() {
     mkdir -p "$stage/usr/bin" \
         "$stage/usr/share/doc/miuni" \
         "$stage/usr/share/miuni" \
+        "$stage/usr/share/miuni/dicts" \
+        "$stage/usr/share/fonts/miuni" \
+        "$stage/usr/lib/systemd/user" \
         "$stage/usr/share/icons/hicolor/scalable/apps" \
         "$stage/usr/share/icons/hicolor/scalable/actions"
 
@@ -166,6 +165,9 @@ stage_tree() {
     for b in "${binaries[@]}"; do
         install -m755 "$bindir/$b" "$stage/usr/bin/$b"
     done
+
+    install -m644 "$root/packaging/miuni-daemon.service" \
+        "$stage/usr/lib/systemd/user/miuni-daemon.service"
 
     if printf '%s\n' "${binaries[@]}" | grep -qx miuni-settings; then
         mkdir -p "$stage/usr/share/applications" "$stage/usr/share/metainfo"
@@ -182,7 +184,18 @@ stage_tree() {
     fi
 
     install -m644 "$root/config.example.toml" "$stage/usr/share/miuni/config.example.toml"
-    for f in README.md README.en.md README.ja.md LICENSE LICENSE-MIT LICENSE-APACHE; do
+
+    # Dictionaries and fonts are installed as data files, never compiled into
+    # the daemon binary. The default configuration uses these paths directly.
+    local f
+    for f in zh-pinyin.tsv zh-wanxiang.tsv wubi-shuishan.tsv ja-mozc.tsv; do
+        install -m644 "$root/data/$f" "$stage/usr/share/miuni/dicts/$f"
+    done
+    for f in MiSans-Medium.ttf NotoSansCJKjp-Regular.otf \
+        LorchinSansP0_merge_glyphs.ttf LorchinSansP2_merge_glyphs.ttf; do
+        install -m644 "$root/data/fonts/$f" "$stage/usr/share/fonts/miuni/$f"
+    done
+    for f in README.md README.cn.md README.jp.md LICENSE LICENSE-MIT LICENSE-APACHE; do
         if [ -f "$root/$f" ]; then
             install -m644 "$root/$f" "$stage/usr/share/doc/miuni/"
         fi
@@ -209,17 +222,11 @@ stage_tree() {
         echo "Wayland と niri のみ対応: X11 / XWayland / IBus / Fcitx は非対応。"
         echo "仅支持 Wayland 与 niri：不支持 X11、XWayland、IBus、Fcitx。"
         echo
-        echo "EARLY PROTOTYPE / 初期プロトタイプ / 初期测试版"
+        echo "Miuni input method / Miuni 输入法 / Miuni 入力メソッド"
         echo
-        echo "Miuni exists to demonstrate modular mixed Chinese/Japanese/English"
-        echo "input inside one preedit. Most workflows are still rough: it is almost"
-        echo "unusable as a daily input method and is NOT recommended for everyday use."
-        echo
-        echo "Miuni 重在展示中/日/英在同一段 preedit 内的模块化混合输入理念。"
-        echo "绝大多数流程仍很粗糙，几乎不可用，不建议作为日常输入法。"
-        echo
-        echo "Miuni は中/日/英を同じ preedit 内で混合するモジュール式入力の考え方を"
-        echo "示すためのものです。ほとんどの操作は未完成で、日常用途には推奨しません。"
+        echo "Three customizable input modes (1+1, 1+1+1, 2+1, mixed) switch with Ctrl+Space."
+        echo "三种可自定义输入模式（1+1、1+1+1、2+1、mixed）使用 Ctrl+Space 切换。"
+        echo "3 つのカスタマイズ可能な入力モード（1+1・1+1+1・2+1・mixed）を Ctrl+Space で切替。"
     } > "$stage/usr/share/doc/miuni/STATUS.txt"
 
     if [ -n "$untested" ]; then
@@ -299,6 +306,7 @@ build_rpm() {
         --define "miuni_url $repo_url" \
         --define "miuni_untested $untested_flag" \
         --define "miuni_bindir_list ${binaries[*]}" \
+        --define "miuni_with_settings ${with_settings:-0}" \
         "$spec" > "$work/rpmbuild.log" 2>&1 || {
             cat "$work/rpmbuild.log" >&2
             return 1
@@ -333,7 +341,7 @@ build_pkg() {
         echo "license = MIT OR Apache-2.0"
         echo "depend = glibc"
         echo "depend = libxkbcommon"
-        if [ "$arch" = x86_64 ]; then
+        if [ -n "$with_settings" ]; then
             echo "depend = gtk4"
             echo "depend = libadwaita"
         fi

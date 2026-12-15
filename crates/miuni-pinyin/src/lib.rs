@@ -26,11 +26,12 @@ const MODULE_ID: ModuleId = ModuleId("zh-pinyin");
 const MAX_EDGES: usize = 40;
 const MAX_WORD_SYLLABLES: usize = 4;
 
-const BUILTIN_DICTIONARY: &str = include_str!("../../../data/zh-pinyin.tsv");
-/// Wanxiang Pinyin words, converted to Miuni TSV. Kept as a separate embedded
+/// MIT-licensed base pinyin dictionary, installed with the application.
+const BASE_DICTIONARY_FILE: &str = "zh-pinyin.tsv";
+/// Wanxiang Pinyin words, converted to Miuni TSV. Kept as a separate packaged
 /// file so its CC BY 4.0 attribution stays distinct from the MIT-licensed base
 /// lexicon.
-const BUNDLED_WANXIANG_DICTIONARY: &str = include_str!("../../../data/zh-wanxiang.tsv");
+const WANXIANG_DICTIONARY_FILE: &str = "zh-wanxiang.tsv";
 
 /// One double-pinyin key layout.
 ///
@@ -484,25 +485,41 @@ fn finish_edges(mut edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
     result
 }
 
-/// Parse the bundled dictionary once and share it between modules.
+fn load_builtin_dictionary() -> Result<Arc<Dictionary>, String> {
+    let base_path =
+        miuni_data::dictionary_path(BASE_DICTIONARY_FILE).map_err(|error| error.to_string())?;
+    let wanxiang_path =
+        miuni_data::dictionary_path(WANXIANG_DICTIONARY_FILE).map_err(|error| error.to_string())?;
+    let mut dictionary = Dictionary::load(&base_path)
+        .map_err(|error| format!("cannot load {}: {error}", base_path.display()))?;
+    let wanxiang = Dictionary::load(&wanxiang_path)
+        .map_err(|error| format!("cannot load {}: {error}", wanxiang_path.display()))?;
+    dictionary.merge(wanxiang);
+    dictionary.retain_unified_ideographs();
+    Ok(Arc::new(dictionary))
+}
+
+/// Load the installed Chinese dictionaries once and share them between modules.
 ///
 /// The MIT/Apache base lexicon is merged with the CC BY 4.0 Wanxiang Pinyin
 /// data. Duplicate code/surface rows keep the higher weight, so Wanxiang's
 /// curated frequencies rank its entries while the base lexicon fills in
 /// characters and readings not present there.
+///
+/// The dictionaries are read from the data files installed with Miuni (see
+/// [`miuni_data`]); they are not compiled into the binary. Returns a readable
+/// error when the files are missing so the daemon can warn and continue with
+/// user-provided dictionaries.
+pub fn try_builtin_dictionary() -> Result<Arc<Dictionary>, String> {
+    static DICTIONARY: OnceLock<Result<Arc<Dictionary>, String>> = OnceLock::new();
+    DICTIONARY.get_or_init(load_builtin_dictionary).clone()
+}
+
+/// Convenience wrapper around [`try_builtin_dictionary`] that panics when the
+/// installed dictionaries cannot be found. Used by tests and library defaults;
+/// the daemon uses the fallible function.
 pub fn builtin_dictionary() -> Arc<Dictionary> {
-    static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    DICTIONARY
-        .get_or_init(|| {
-            let mut dictionary =
-                Dictionary::parse_tsv(BUILTIN_DICTIONARY).expect("bundled pinyin dictionary");
-            let wanxiang = Dictionary::parse_tsv(BUNDLED_WANXIANG_DICTIONARY)
-                .expect("bundled Wanxiang pinyin dictionary");
-            dictionary.merge(wanxiang);
-            dictionary.retain_unified_ideographs();
-            Arc::new(dictionary)
-        })
-        .clone()
+    try_builtin_dictionary().unwrap_or_else(|error| panic!("{error}"))
 }
 
 #[cfg(test)]

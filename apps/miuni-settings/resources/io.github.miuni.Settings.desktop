@@ -1,8 +1,8 @@
 [Desktop Entry]
 Name=Miuni 设置
 Name[en]=Miuni Settings
-Comment=配置 Miuni 输入法
-Comment[en]=Configure the Miuni input method
+Comment=启用/停用并配置 Miuni 输入法
+Comment[en]=Enable, disable and configure the Miuni input method
 Exec=miuni-settings
 Icon=io.github.miuni.Settings
 Terminal=false
@@ -10,3 +10,4 @@ Type=Application
 Categories=Settings;DesktopSettings;
 Keywords=IME;input;keyboard;Miuni;pinyin;romaji;
 StartupNotify=true
+StartupWMClass=io.github.miuni.Settings

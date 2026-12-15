@@ -3,7 +3,17 @@
 这里只放**可再分发**的词典与规则数据。所有第三方数据都保留原始许可证全文，
 并记录来源、版本和生成方式。运行时不依赖任何现有输入法。
 
-中文、五笔 98 和日文的主词库已经默认编进守护进程，不需要用户先导入：
+中文、五笔 98 和日文的主词库随发行包一起安装到 `/usr/share/miuni/dicts/`（源码运行时使用本目录 `data/`），守护进程默认自动加载，不需要用户先导入，也不需要在配置里填写路径。词库不会被编译进守护进程二进制。
+
+运行时数据查找顺序（`miuni-data`）：
+
+1. 环境变量 `MIUNI_DATA_DIR`（词库）与 `MIUNI_FONT_DIR`（字体）；
+2. 用户目录 `$XDG_DATA_HOME`（默认 `~/.local/share`）下的 `miuni/dicts`、`miuni/fonts` 与 `fonts/miuni`；
+3. `$XDG_DATA_DIRS` 下的 `miuni/dicts`、`miuni/data`、`miuni/fonts` 与标准 `fonts/miuni`；
+4. 安装包路径 `/usr/share/miuni/dicts/`、`/usr/share/fonts/miuni/`（以及 `/usr/local/share` 对应目录）；
+5. 源码目录：当前目录或其祖先、可执行文件祖先中的 `data/` 与 `data/fonts/`（供 `cargo run` 与测试使用）。
+
+以下表格列出主要数据文件：
 
 | 文件 | 内容 | 上游 | 许可证 |
 | --- | --- | --- | --- |
@@ -21,7 +31,8 @@ Shuishan 五笔的上游原文件保存在 `upstream/shuishan-wubi/`，许可与
 
 这些第三方数据按各自许可证分发，不改变 Miuni 代码本身的 MIT / Apache-2.0 许可。
 二进制发行包同时携带 `licenses/`、`upstream/shuishan-wubi/`（上游源文件）和
-`build_bundled_dicts.sh`（生成脚本），保留署名、改动说明和许可证全文。
+`build_bundled_dicts.sh`（生成脚本），保留署名、改动说明和许可证全文，并把词库安装到
+`/usr/share/miuni/dicts/`、字体安装到 `/usr/share/fonts/miuni/`。
 
 字体目录是例外说明：MiSans 允许嵌入软件使用，但单独再分发字体文件前需要
 确认小米的许可条款；详见 `fonts/README.md`。
@@ -30,14 +41,15 @@ Shuishan 五笔的上游原文件保存在 `upstream/shuishan-wubi/`，许可与
 
 - `fonts/MiSans-Medium.ttf`：中文/兜底候选字体。
 - `fonts/NotoSansCJKjp-Regular.otf`：日文候选字体（Noto Sans CJK JP）。
-- 两者由 `miuni-ui` 用 `include_bytes!` 编译进守护进程，详见
+- `fonts/LorchinSansP0_merge_glyphs.ttf`、`fonts/LorchinSansP2_merge_glyphs.ttf`：主字体缺字时的回退字体。
+- 字体文件随安装包安装到 `/usr/share/fonts/miuni/`，由 `miuni-ui` 在运行时读取，不编译进二进制。详见
   [`fonts/README.md`](fonts/README.md) 与 `licenses/`。
 
-内置词库仍可被用户自己的数据覆盖或追加：
+默认词库仍可被用户自己的数据覆盖或追加：
 
-- 中文：`zh.pinyin.dictionary` 会合并到内置 MIT + 万象拼音词库之上，同名条目覆盖。
-- 五笔：`zh.wubi.table` 留空时使用内置水杉 98 五笔词库，非空时替换为自定义码表。
-- 日文：`ja.dictionary` 非空时替换内置 Mozc 词库。
+- 中文：`zh.pinyin.dictionary` 会合并到默认的 MIT + 万象拼音词库之上，同名条目覆盖。
+- 五笔：`zh.wubi.table` 留空时使用安装的水杉 98 五笔词库，非空时替换为自定义码表。
+- 日文：`ja.dictionary` 非空时替换安装的 Mozc 词库。
 - 各语言都支持 Miuni 通用 TSV；导入器支持 Rime 风格 YAML（`*.dict.yaml`）与
   Mozc（`dictionary*.txt`）。
 
@@ -93,14 +105,14 @@ tools/build_pinyin.py --input-dir DIR       # 使用本地副本
 新增的扩展 J 提供读音，所以扩展 J 暂时没有拼音条目；有读音数据后重新生成即可，
 模块和范围表不用改。
 
-## 内置万象拼音词库：`zh-wanxiang.tsv`
+## 默认万象拼音词库：`zh-wanxiang.tsv`
 
 中文候选默认合并两层词库：
 
 1. `zh-pinyin.tsv`：MIT 许可的单字与高频词基础词库，补齐扩展区读音与基础覆盖；
 2. `zh-wanxiang.tsv`：万象拼音（Wanxiang Pinyin）核心词库，CC BY 4.0。
 
-两层在内存里合并，不写回同一个文件，因此许可证保持独立。重复的
+两层从安装的数据文件读取，在内存里合并，不写回同一个文件，因此许可证保持独立。重复的
 `code + surface` 保留较高 weight，让万象的词频参与排序，同时基础词库继续兜底
 扩展区和未收录读音。`zh.pinyin.dictionary` 指向的额外词库最后合并并覆盖同名条目。
 
@@ -185,7 +197,7 @@ miuni-dict user rename 工作 新名字
 
 ## 日文：`ja-mozc.tsv`
 
-日文默认使用内置的 [google/mozc](https://github.com/google/mozc)
+日文默认使用随应用安装的 [google/mozc](https://github.com/google/mozc)
 `src/data/dictionary_oss/dictionary00.txt` 到 `dictionary09.txt` 全量数据
 （commit `40437a0731f6b358a5478b74f346e8c121c37342`）。上游格式为：
 
@@ -195,8 +207,8 @@ reading<TAB>lid<TAB>rid<TAB>cost<TAB>surface
 ```
 
 导入后是 Miuni TSV，`weight = 1_000_000 - cost`，因此 Mozc 中更常用的词权重更高。
-当前内置文件约 107 万行、41MB；daemon 首次构建日文模块时解析一次并常驻。
-`ja.dictionary` 留空时使用内置词库，非空时用自己的导入结果替换它：
+默认文件约 107 万行、41MB；daemon 首次构建日文模块时解析一次并常驻。
+`ja.dictionary` 留空时使用安装的词库，非空时用自己的导入结果替换它：
 
 ```sh
 cargo run -p miuni-dict-cli -- import -l ja \
@@ -207,9 +219,9 @@ cargo run -p miuni-dict-cli -- import -l ja \
 直接输出片假名。Mozc 本体是 BSD-3-Clause，词典数据另含 IPAdic、ICOT 和
 Okinawa 词典的通知，全文在 `licenses/mozc-*.txt`。
 
-## 内置水杉 98 五笔词库：`wubi-shuishan.tsv`
+## 默认水杉 98 五笔词库：`wubi-shuishan.tsv`
 
-五笔默认（`zh.wubi.version = "98"`、`zh.wubi.table = ""`）使用内置的水杉输入法
+五笔默认（`zh.wubi.version = "98"`、`zh.wubi.table = ""`）使用随应用安装的水杉输入法
 98 版五笔词库。上游固定为
 [metasequoiaime/msime-dictionary](https://github.com/metasequoiaime/msime-dictionary)
 commit `864af0c905534cedc4643e21c9f7f69c085d0499`，使用其中三份文件：
@@ -237,7 +249,7 @@ commit `864af0c905534cedc4643e21c9f7f69c085d0499`，使用其中三份文件：
 `licenses/shuishan-wubi-GPL-3.0.txt`、`licenses/shuishan-wubi-APACHE-2.0.txt`、
 `licenses/shuishan-wubi-UNLICENSE.txt`、`licenses/shuishan-wubi-NOTICE.txt`。
 
-`zh.wubi.table` 非空时替换内置词库。自定义码表直接写成同样的 TSV 即可：
+`zh.wubi.table` 非空时替换默认词库。自定义码表直接写成同样的 TSV 即可：
 
 ```text
 code<TAB>surface<TAB>weight
@@ -247,20 +259,20 @@ sgh	丁	1
 
 ## 字体
 
-候选字体已经内置，不再依赖系统查找：
+候选字体随安装包安装到 `/usr/share/fonts/miuni/`，配置项留空时会自动作为默认字体使用，不再只依赖系统通用字体查找：
 
 - `fonts/MiSans-Medium.ttf`：中文主字体（也是其他文字的兜底）
 - `fonts/LorchinSansP0_merge_glyphs.ttf`、`fonts/LorchinSansP2_merge_glyphs.ttf`：
-  落尘无衬（Lorchin Sans）P0/P2，MiSans/Noto 缺字时的内置回退字体，覆盖
+  落尘无衬（Lorchin Sans）P0/P2，MiSans/Noto 缺字时的回退字体，覆盖
   CJK 扩展 A–J 等全部 Unicode 汉字区段（WTFPL）
 - `fonts/NotoSansCJKjp-Regular.otf`：日文（Noto Sans CJK JP 单字面）
 
-`miuni-ui` 用 `include_bytes!` 把它们编进守护进程。覆盖顺序：
+`miuni-ui` 在运行时按 `miuni-data::font_path` 读取这些文件，不使用 `include_bytes!`。覆盖顺序：
 
 1. `candidates.font` / `candidates.japanese_font`
 2. `MIUNI_FONT` / `MIUNI_JA_FONT` 或 `--font` / `--ja-font`
-3. 内置字体
+3. 随应用安装的默认字体（`MIUNI_FONT_DIR` 可覆盖目录）
 4. 系统常见字体路径（仅作兜底）
 
 字体文件与许可证见 [`fonts/README.md`](fonts/README.md)。
-内置字体解析失败时才退回 ASCII 位图字体。
+找不到任何可用字体或解析失败时才退回 ASCII 位图字体。
