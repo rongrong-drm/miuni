@@ -22,6 +22,11 @@ into the binaries and users do not have to configure paths. They also install
 configuration application and `miuni-daemon.service` as a systemd user unit.
 From the application's overview page the power switch starts/stops the daemon
 and (when the systemd user unit is available) enables it for future sessions.
+They also install `/usr/lib/environment.d/90-miuni.conf` with
+`XMODIFIERS=@im=miuni`, so XIM clients find the built-in server without
+manual setup.  XWayland GTK3/CEF apps still need `GTK_IM_MODULE=xim` per app
+(do not set it globally in a Wayland session, since native GTK3 Wayland apps
+would lose `text-input-v3`).
 
 Without `dpkg-deb`, `build-deb.sh` assembles a valid `.deb` with `ar`/`tar`:
 

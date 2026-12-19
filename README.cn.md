@@ -94,14 +94,15 @@ cargo run -p miuni-daemon -- --xim-name miuni
 
 Miuni 内置基于 XIM 协议的 XWayland 适配，不依赖 fcitx/ibus 守护进程。守护进程检测到 `DISPLAY` 时会在 X11 中注册 `@server=miuni`；纯 Wayland 会话（未设置 `DISPLAY`）不会创建 X11 连接，保持零额外开销。X11 socket 直接并入主循环的 `poll()`，不新增线程或轮询定时器；XIM 候选窗按需懒创建，Wayland 输入路径不增加逐键开销。
 
-X11 应用通过 XIM 接入 Miuni：
+X11 应用通过 XIM 接入 Miuni。`XMODIFIERS=@im=miuni` 可以全局设置（安装包会提供 `/usr/lib/environment.d/90-miuni.conf`；也可在 niri 的 `environment` 块中设置，让 niri 启动的应用继承）；`GTK_IM_MODULE=xim` 只应给运行在 XWayland 下的 GTK3/CEF 应用设置，不要全局设置，否则原生 GTK3 Wayland 应用会改用 XIM 而失去 text-input-v3：
 
 ```sh
-export XMODIFIERS=@im=miuni
-export GTK_IM_MODULE=xim   # GTK3 等通过 GTK immodule 选择 XIM 的工具包
+# 仅 XWayland GTK3/CEF 应用，例如 Steam
+XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - 支持 XIM 的客户端可直接使用，例如 GTK3、Xlib 程序和 Electron/Chromium；Qt5/Qt6 已移除 XIM 前端，不在此列。
+- 原生 Wayland 应用（例如 Qt6 的微信、GTK3 Wayland 应用）走 `text-input-v3`，不需要设置上述变量；Steam 等 XWayland GTK/CEF 应用可用桌面入口或启动包装脚本单独带上两个变量。
 - XIM 候选窗使用 XWayland 内的 override-redirect 窗口，复用候选主题与中/日字体，在 Position/Nothing 风格下同时绘制 preedit，支持鼠标点选、右键菜单与滚轮。
 - X11 连接断开（如 XWayland 重启）后会自动退避重连；若同名 XIM 服务器已被其他输入法占用，Miuni 不会抢占。
 - `--xim-name NAME` 或 `MIUNI_XIM_NAME` 可修改服务器名（客户端 `XMODIFIERS=@im=NAME` 需一致）；`--no-xwayland` 或 `MIUNI_NO_XWAYLAND=1` 可完全禁用 XIM。

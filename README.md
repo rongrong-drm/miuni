@@ -96,14 +96,15 @@ Then move focus to any input field that supports `text-input-v3`:
 
 Miuni includes a built-in XIM server for XWayland applications, with no fcitx/ibus daemon required. When `DISPLAY` is present the daemon registers `@server=miuni` on X11; on a pure Wayland session (no `DISPLAY`) it never opens an X11 connection and adds no overhead. The X11 socket is folded into the daemon's existing `poll()` loop with no extra threads or polling timers, and the XIM candidate window is created lazily, so the Wayland input path gains no per-key cost.
 
-Point X11 clients at Miuni through XIM:
+Point X11 clients at Miuni through XIM. `XMODIFIERS=@im=miuni` is safe to set globally (packages install `/usr/lib/environment.d/90-miuni.conf`; niri's `environment` block can provide the same value to apps it spawns). Set `GTK_IM_MODULE=xim` only for XWayland GTK3/CEF applications: setting it globally makes native GTK3 Wayland apps load the XIM module and lose `text-input-v3`:
 
 ```sh
-export XMODIFIERS=@im=miuni
-export GTK_IM_MODULE=xim   # toolkits like GTK3 that select XIM through a GTK immodule
+# Only XWayland GTK3/CEF apps, for example Steam
+XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - XIM-capable clients work directly, such as GTK3, Xlib programs and Electron/Chromium; Qt5/Qt6 removed their XIM frontend and are not covered.
+- Native Wayland applications (such as Qt6 WeChat and GTK3 Wayland apps) use `text-input-v3` and need none of these variables; Steam and similar XWayland GTK/CEF apps can set the two variables in their desktop entry or launch wrapper.
 - The XIM candidate window is an override-redirect XWayland window that reuses the candidate theme and Chinese/Japanese fonts, also draws the preedit for Position/Nothing styles, and supports click selection, the context menu and scrolling.
 - If the X11 connection drops (for example when XWayland restarts), Miuni reconnects with backoff; if another input method already owns the same XIM name, Miuni does not steal it.
 - `--xim-name NAME` or `MIUNI_XIM_NAME` changes the server name (the client's `XMODIFIERS=@im=NAME` must match); `--no-xwayland` or `MIUNI_NO_XWAYLAND=1` disables XIM completely.

@@ -729,6 +729,7 @@ XWayland 应用通过内置的 XIM 协议服务（`crates/miuni-xim`）接入，
 - 仅当环境存在 `DISPLAY` 时懒连接 X11 并注册 `@server=<name>` selection；纯 Wayland 会话不创建 X11 连接、线程或定时器，Wayland 输入路径零额外开销。
 - X11 socket 与 Wayland socket 一起放进守护进程现有 `poll()`；XIM 候选窗为按需创建的 override-redirect 窗口，复用 Material 3 主题、候选中/日字体与分数缩放（读取 `Xft.dpi`，缺省回退 Wayland 输出缩放），支持鼠标点选、右键菜单与滚轮。
 - 处理 XIM 的 Connect/Open/QueryExtension/EncodingNegotiation（COMPOUND_TEXT 或 UTF8_STRING）/CreateIc/SetIcFocus/ForwardEvent/Preedit/Commit 等请求；input style 支持 Preedit Position/Callbacks/Nothing/None 与 Status Nothing/None。提交与转发事件带同步帧控制，保证快速连打时的提交顺序。
+- XIM 客户端通过 `XMODIFIERS=@im=miuni` 选择服务器（打包安装 `/usr/lib/environment.d/90-miuni.conf`）；XWayland 下的 GTK3/CEF 应用还需要逐应用设置 `GTK_IM_MODULE=xim`，不能全局设置，否则原生 GTK3 Wayland 应用会失去 `text-input-v3`。
 - 键位翻译复用 niri keyboard grab 下发的 XKB keymap（尚无 grab 时回退默认 RMLVO），并在 XIM 路径自行跟踪修饰键（Shift/Ctrl/Alt/Super），以兼容 XTest 等不更新事件 state 的转发源；回传给客户端的 XKeyEvent.state 也使用归一化后的掩码。
 - X11 连接断开后指数退避重连（2s 起，最长 30s）；同名 XIM 服务器已被占用时不抢占；`--no-xwayland` / `MIUNI_NO_XWAYLAND=1` 可禁用，`--xim-name` / `MIUNI_XIM_NAME` 可修改服务器名。
 

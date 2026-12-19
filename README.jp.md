@@ -95,14 +95,15 @@ cargo run -p miuni-daemon -- --xim-name miuni
 
 Miuni は XIM プロトコルによる XWayland 対応を内蔵しており、fcitx/ibus デーモンは不要である。デーモンは `DISPLAY` を検出すると X11 に `@server=miuni` を登録し、純粋な Wayland セッション（`DISPLAY` 未設定）では X11 接続を作成せず追加オーバーヘッドはない。X11 ソケットは既存の主ループ `poll()` にそのまま組み込まれ、追加スレッドやポーリングタイマーはなく、XIM 候補ウィンドウも必要時にのみ生成するため Wayland 入力経路のキーごとのコストは増えない。
 
-X11 アプリは XIM 経由で Miuni に接続する：
+X11 アプリは XIM 経由で Miuni に接続する。`XMODIFIERS=@im=miuni` はグローバルに設定してよい（パッケージは `/usr/lib/environment.d/90-miuni.conf` をインストールする。niri の `environment` ブロックでも niri が起動するアプリへ同じ値を渡せる）。`GTK_IM_MODULE=xim` は XWayland 上の GTK3/CEF アプリにだけ設定すること。グローバルに設定するとネイティブ GTK3 Wayland アプリが XIM モジュールを読み込み、`text-input-v3` を使えなくなる：
 
 ```sh
-export XMODIFIERS=@im=miuni
-export GTK_IM_MODULE=xim   # GTK3 など GTK immodule で XIM を選ぶツールキット
+# XWayland の GTK3/CEF アプリ専用（例：Steam）
+XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - GTK3、Xlib アプリ、Electron/Chromium など XIM 対応クライアントを利用できる。Qt5/Qt6 は XIM フロントエンドが削除されているため対象外。
+- ネイティブ Wayland アプリ（Qt6 の WeChat、GTK3 Wayland アプリなど）は `text-input-v3` を使うため、これらの変数は不要。Steam などの XWayland GTK/CEF アプリではデスクトップエントリや起動ラッパーで 2 つの変数を個別に設定する。
 - XIM 候補ウィンドウは XWayland 内の override-redirect ウィンドウで、候補テーマと中国語／日本語フォントを再利用し、Position/Nothing スタイルでは preedit も描画する。マウスによる選択、右クリックメニュー、ホイール操作に対応する。
 - X11 接続が切れた場合（XWayland の再起動など）はバックオフ付きで自動再接続する。同じ XIM 名を別の入力メソッドが既に所有している場合は奪わない。
 - `--xim-name NAME` または `MIUNI_XIM_NAME` でサーバー名を変更できる（クライアントの `XMODIFIERS=@im=NAME` と一致させること）。`--no-xwayland` または `MIUNI_NO_XWAYLAND=1` で XIM を完全に無効化できる。

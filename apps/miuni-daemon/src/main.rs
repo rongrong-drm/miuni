@@ -1850,8 +1850,20 @@ impl State {
         let anchor = backend.cursor_anchor(focus);
         let spot = anchor.as_ref().and_then(|anchor| anchor.spot);
         let window_rect = anchor.as_ref().and_then(|anchor| anchor.window_rect);
+        // In over-the-spot mode the client draws the preedit itself and the
+        // XIM spot normally points at the bottom of the text area (GTK3 sends
+        // the bottom-left corner of the entry's text area).  Keep only a tight
+        // gap there instead of a full line, so the candidate panel sits right
+        // under the composing text.  Server-drawn preedit styles keep the
+        // extra line because our popup starts with the preedit row.
+        let callbacks = focus.input_style.contains(InputStyle::PREEDIT_CALLBACKS);
+        let gap_px = if show_preedit {
+            line_height_px
+        } else {
+            (4.0 * scale).round() as i32
+        };
         let (mut x, mut y) = if let Some((sx, sy)) = spot {
-            (sx, sy + line_height_px)
+            (sx, sy + gap_px)
         } else if let Some((wx, wy, _ww, wh)) = window_rect {
             (wx + 4, wy + wh as i32 + 4)
         } else {
@@ -1861,7 +1873,12 @@ impl State {
         if y + height_px > screen_h {
             y = match spot {
                 Some((_, sy)) => {
-                    let above = sy - height_px - 4;
+                    let above = if show_preedit {
+                        sy - height_px - 4
+                    } else {
+                        let caret_height = if callbacks { line_height_px } else { 0 };
+                        sy - caret_height - height_px - gap_px
+                    };
                     if above >= 0 {
                         above
                     } else {
