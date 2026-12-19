@@ -383,9 +383,12 @@ columns:
         let (dictionary, report) =
             import_text(text, ImportFormat::Rime, ImportFilter::Chinese).expect("import");
         assert_eq!(report.rows, 3);
-        assert_eq!(dictionary.exact("zhongguo")[0].surface, "中国");
-        assert_eq!(dictionary.exact("nihao")[0].weight, 50);
-        assert_eq!(dictionary.exact("ceshi")[0].weight, 0);
+        assert_eq!(
+            dictionary.exact("zhongguo").first().unwrap().surface,
+            "中国"
+        );
+        assert_eq!(dictionary.exact("nihao").first().unwrap().weight, 50);
+        assert_eq!(dictionary.exact("ceshi").first().unwrap().weight, 0);
     }
 
     #[test]
@@ -393,7 +396,10 @@ columns:
         let text = "columns: [code, text, weight]\nzhōng guó\t中国\t10\n";
         let (dictionary, _) =
             import_text(text, ImportFormat::Rime, ImportFilter::Chinese).expect("import");
-        assert_eq!(dictionary.exact("zhongguo")[0].surface, "中国");
+        assert_eq!(
+            dictionary.exact("zhongguo").first().unwrap().surface,
+            "中国"
+        );
     }
 
     #[test]
@@ -401,8 +407,11 @@ columns:
         let text = "かに\t1\t1\t100\t蟹\nかに\t1\t1\t500\tカニ\nabc\t1\t1\t1\tA\n";
         let (dictionary, report) =
             import_text(text, ImportFormat::Mozc, ImportFilter::Japanese).expect("import");
-        assert_eq!(dictionary.exact("かに")[0].surface, "蟹");
-        assert!(dictionary.exact("かに")[0].weight > dictionary.exact("かに")[1].weight);
+        assert_eq!(dictionary.exact("かに").first().unwrap().surface, "蟹");
+        assert!(
+            dictionary.exact("かに").first().unwrap().weight
+                > dictionary.exact("かに").get(1).unwrap().weight
+        );
         assert_eq!(report.rows, 2);
         assert!(report.skipped >= 1);
     }
@@ -441,6 +450,9 @@ columns:
         let text = "columns: [text, pinyin, weight]\n中国\tzhong guo\t1\n";
         let (dictionary, _) =
             import_text(text, ImportFormat::Rime, ImportFilter::Chinese).expect("import");
-        assert_eq!(dictionary.exact("zhongguo")[0].surface, "中国");
+        assert_eq!(
+            dictionary.exact("zhongguo").first().unwrap().surface,
+            "中国"
+        );
     }
 }

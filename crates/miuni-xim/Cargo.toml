@@ -1,0 +1,11 @@
+[package]
+name = "miuni-xim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+x11rb = { version = "0.13", default-features = false }
+xim-ctext = "0.3"
+xim-parser = { version = "0.2", default-features = false, features = ["std"] }

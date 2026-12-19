@@ -21,10 +21,19 @@ use std::sync::{Arc, OnceLock};
 
 use miuni_core::{BytePos, LanguageId, ModuleId};
 use miuni_dict::Dictionary;
-use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor};
+use miuni_module::{
+    Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor, dedup_edges,
+};
 
 const MODULE_ID: ModuleId = ModuleId("ja-romaji");
-const MAX_EDGES: usize = 64;
+/// Edges kept per analyze() call. A single-kana reading such as `か` has
+/// dozens of Mozc conversions and prefix-matches many more words, so this
+/// must be in the hundreds for a mainstream-length paging list; the
+/// decoder's top_k is the final cut.
+const MAX_EDGES: usize = 256;
+const MAX_EXACT_EDGES: usize = 192;
+const MAX_COMPLETION_KEYS: usize = 512;
+const MAX_COMPLETION_EDGES: usize = 96;
 
 /// Installed Mozc OSS dictionary: kana reading -> kanji/kana candidates.
 ///
@@ -427,9 +436,8 @@ fn is_vowel(byte: u8) -> bool {
 fn load_bundled_dictionary() -> Result<Arc<Dictionary>, String> {
     let path =
         miuni_data::dictionary_path(DEFAULT_DICTIONARY_FILE).map_err(|error| error.to_string())?;
-    let mut dictionary = Dictionary::load(&path)
+    let dictionary = Dictionary::load_filtered(&path, miuni_cjk::is_all_japanese_text)
         .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
-    dictionary.retain_japanese_text();
     Ok(Arc::new(dictionary))
 }
 
@@ -494,14 +502,19 @@ impl ImeModule for RomajiModule {
             // mode is an explicit script choice, so it never converts to kanji.
             if !katakana {
                 if let Some(dictionary) = &self.dictionary {
-                    for (rank, entry) in dictionary.exact(&kana).iter().enumerate() {
+                    for (rank, entry) in dictionary
+                        .exact(&kana)
+                        .iter()
+                        .take(MAX_EXACT_EDGES)
+                        .enumerate()
+                    {
                         edges.push(
                             LatticeEdge::new(
                                 start,
                                 start + consumed,
                                 MODULE_ID,
                                 LanguageId::JA,
-                                entry.surface.clone(),
+                                entry.surface.to_owned(),
                                 0.02 + 0.01 * rank as f32,
                                 Completion::Complete,
                             )
@@ -509,7 +522,7 @@ impl ImeModule for RomajiModule {
                         );
                     }
                     for (rank, (code, entry)) in dictionary
-                        .prefix_ranked(&kana, 128, 16)
+                        .prefix_ranked(&kana, MAX_COMPLETION_KEYS, MAX_COMPLETION_EDGES)
                         .into_iter()
                         .enumerate()
                     {
@@ -524,7 +537,7 @@ impl ImeModule for RomajiModule {
                                 start + consumed,
                                 MODULE_ID,
                                 LanguageId::JA,
-                                entry.surface.clone(),
+                                entry.surface.to_owned(),
                                 0.30 + 0.02 * rank as f32 + 0.05 * missing,
                                 Completion::Complete,
                             )
@@ -567,20 +580,7 @@ impl ImeModule for RomajiModule {
             offset += length;
         }
 
-        edges.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-        let mut deduped: Vec<LatticeEdge> = Vec::new();
-        for edge in edges {
-            if deduped.iter().any(|current| {
-                current.start == edge.start
-                    && current.end == edge.end
-                    && current.surface == edge.surface
-            }) {
-                continue;
-            }
-            deduped.push(edge);
-        }
-        deduped.truncate(MAX_EDGES);
-        deduped
+        dedup_edges(edges, MAX_EDGES)
     }
 }
 
@@ -738,5 +738,27 @@ mod tests {
         assert_eq!(convert(&module, "kanji"), "漢字");
         // Katakana mode is an explicit script choice and skips kanji conversion.
         assert_eq!(convert(&module, "KANI"), "カニ");
+    }
+
+    #[test]
+    fn keeps_many_conversions_for_one_kana_reading() {
+        // Mozc readings like single kana carry dozens of conversions; the
+        // old 64-edge cap cut the paging list short.
+        let rows: Vec<(String, String, u64)> = ('\u{4e00}'..='\u{4e63}')
+            .enumerate()
+            .map(|(index, ch)| ("か".to_owned(), ch.to_string(), 100 - index as u64))
+            .collect();
+        let dictionary = Dictionary::from_rows(rows);
+        let module = RomajiModule::with_dictionary(
+            RomajiStandard::default(),
+            true,
+            std::sync::Arc::new(dictionary),
+        );
+        let ctx = ModuleContext {
+            surrounding_text: "",
+            content_purpose: ContentPurpose::Normal,
+        };
+        let edges = module.analyze("ka", 0, &ctx);
+        assert!(edges.len() > 64, "ka edges: {}", edges.len());
     }
 }

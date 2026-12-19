@@ -9,6 +9,7 @@ rust-version.workspace = true
 miuni-core = { workspace = true }
 miuni-module = { workspace = true }
 miuni-lattice = { workspace = true }
+rayon = { workspace = true }
 
 [dev-dependencies]
 miuni-english = { workspace = true }

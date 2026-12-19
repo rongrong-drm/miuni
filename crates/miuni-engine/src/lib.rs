@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
+use rayon::prelude::*;
+
 use miuni_core::{Assembly, ContentPurpose, LanguageId, LanguageSlot, ModuleId};
-use miuni_lattice::{DecodedPath, DecoderConfig, decode_with_prior};
+use miuni_lattice::{DecodeScratch, DecodedPath, DecoderConfig, decode_with_prior_in};
 use miuni_module::{Completion, ImeModule, LanguagePrior, LatticeEdge, ModuleContext};
 
 const LITERAL_MODULE: ModuleId = ModuleId("literal");
@@ -18,6 +20,7 @@ pub struct Coordinator {
     selected: usize,
     surrounding_text: String,
     content_purpose: ContentPurpose,
+    decode_scratch: DecodeScratch,
 }
 
 impl Coordinator {
@@ -57,6 +60,7 @@ impl Coordinator {
             selected: 0,
             surrounding_text: String::new(),
             content_purpose: ContentPurpose::Normal,
+            decode_scratch: DecodeScratch::default(),
         }
     }
 
@@ -196,25 +200,34 @@ impl Coordinator {
             surrounding_text: &self.surrounding_text,
             content_purpose: self.content_purpose,
         };
-        let mut edges = Vec::new();
-        for (start, _) in self.buffer.char_indices() {
-            for module in &self.modules {
-                edges.extend(module.analyze(&self.buffer, start, &ctx));
+        let starts: Vec<usize> = self.buffer.char_indices().map(|(start, _)| start).collect();
+        let tasks_per_start = self.modules.len() + 1;
+        let total_tasks = starts.len() * tasks_per_start;
+        let mut edges = if total_tasks >= 4 && rayon::current_num_threads() > 1 {
+            let parts: Vec<Vec<LatticeEdge>> = (0..total_tasks)
+                .into_par_iter()
+                .map(|task| {
+                    let start = starts[task / tasks_per_start];
+                    let slot = task % tasks_per_start;
+                    match self.modules.get(slot) {
+                        Some(module) => module.analyze(&self.buffer, start, &ctx),
+                        None => vec![self.literal_edge(start)],
+                    }
+                })
+                .collect();
+            let capacity: usize = parts.iter().map(Vec::len).sum();
+            let mut edges = Vec::with_capacity(capacity);
+            for part in parts {
+                edges.extend(part);
             }
-
-            // Guarantee that every raw character remains typeable even when no
-            // language module recognizes the current sequence.
-            let ch = self.buffer[start..].chars().next().expect("char boundary");
-            edges.push(LatticeEdge::new(
-                start,
-                start + ch.len_utf8(),
-                LITERAL_MODULE,
-                LanguageId::EN,
-                ch.to_string(),
-                4.0,
-                Completion::LiteralFallback,
-            ));
-        }
+            edges
+        } else {
+            let mut edges = Vec::new();
+            for start in starts {
+                edges.extend(self.analyze_at(start, &ctx));
+            }
+            edges
+        };
 
         // Span-level structural evidence (syllables, dictionary words) belongs to
         // the edge that produced the span, not to individual bytes.
@@ -238,14 +251,40 @@ impl Coordinator {
             .prior
             .as_ref()
             .map(|prior| prior.score(&self.buffer, &self.assembly));
-        self.candidates = decode_with_prior(
+        self.candidates = decode_with_prior_in(
             &self.buffer,
             &edges,
             &self.assembly,
             priors.as_ref(),
             self.decoder_config,
+            &mut self.decode_scratch,
         );
         self.selected = 0;
+    }
+
+    /// Analyze every module at one start offset plus the literal fallback.
+    fn analyze_at(&self, start: usize, ctx: &ModuleContext<'_>) -> Vec<LatticeEdge> {
+        let mut edges = Vec::new();
+        for module in &self.modules {
+            edges.extend(module.analyze(&self.buffer, start, ctx));
+        }
+        edges.push(self.literal_edge(start));
+        edges
+    }
+
+    /// Guarantee that every raw character remains typeable even when no
+    /// language module recognizes the current sequence.
+    fn literal_edge(&self, start: usize) -> LatticeEdge {
+        let ch = self.buffer[start..].chars().next().expect("char boundary");
+        LatticeEdge::new(
+            start,
+            start + ch.len_utf8(),
+            LITERAL_MODULE,
+            LanguageId::EN,
+            ch.to_string(),
+            4.0,
+            Completion::LiteralFallback,
+        )
     }
 }
 
@@ -483,5 +522,20 @@ mod tests {
         let second = coordinator.selected_surface();
         assert!(second.is_some());
         assert!(!coordinator.select(999));
+    }
+
+    #[test]
+    fn short_code_keeps_a_long_paging_candidate_list() {
+        // `yi` has hundreds of readings; with the default decoder the
+        // coordinator must expose well over a hundred candidates so the
+        // window can keep paging instead of stopping after 8.
+        let mut coordinator = Coordinator::new(vec![Box::new(miuni_pinyin::PinyinModule::full())]);
+        coordinator.push_text("yi");
+        assert!(
+            coordinator.candidates().len() > 100,
+            "yi candidates: {}",
+            coordinator.candidates().len()
+        );
+        assert_eq!(coordinator.selected_surface().as_deref(), Some("以"));
     }
 }

@@ -17,8 +17,9 @@ binary as unverified:
   * Only the Linux aarch64 ABI was checked at link time; no runtime test was
     possible on this machine.
 
-Supported environments are unchanged: Wayland and the niri compositor only.
-There is no X11 or XWayland support, and no IBus / Fcitx integration.
+Supported environments are unchanged: Wayland and the niri compositor, with
+XWayland applications supported through the built-in XIM server. There is no
+IBus / Fcitx integration.
 
 If you can test it, please report the result (kernel, distro, compositor,
 what worked, what crashed) as a GitHub issue.
@@ -32,8 +33,8 @@ musl 二进制而来。所有二进制都尚未在 ARM64 设备上运行过：
   * 候选窗口、字体、按键处理与词典加载在该架构上均未验证。
   * 链接阶段只校验了 Linux aarch64 ABI，本机无法进行运行时测试。
 
-支持环境没有变化：**仅支持 Wayland 与 niri 合成器**，不支持 X11 / XWayland，
-也不集成 IBus / Fcitx。
+支持环境没有变化：**以 Wayland 与 niri 合成器为主**，XWayland 应用可通过内置
+XIM 服务接入，不集成 IBus / Fcitx。
 
 如果你能测试，请把结果（内核、发行版、合成器、哪些功能正常、哪些崩溃）作为
 GitHub issue 反馈。
@@ -48,8 +49,8 @@ ARM64 機上で一度も実行されていません。
   * 候補ウィンドウ、フォント、キー処理、辞書の読み込みは未検証です。
   * リンク時に確認したのは Linux aarch64 ABI だけで、実行時テストはできません。
 
-サポート環境は変わりません：**Wayland と niri コンポジタのみ**です。X11 /
-XWayland は非対応で、IBus / Fcitx との統合もありません。
+サポート環境は変わりません：**Wayland と niri コンポジタが主対象**で、XWayland
+アプリは組み込み XIM サーバーで対応します。IBus / Fcitx との統合はありません。
 
 テストしていただける場合は、結果（カーネル、ディストリ、コンポジタ、動作した
 点とクラッシュした点）を GitHub issue でお知らせください。

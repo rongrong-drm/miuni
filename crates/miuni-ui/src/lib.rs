@@ -16,6 +16,12 @@
 //! Both produce the same [`RenderedPopup`] (ARGB8888 pixels), so the Wayland
 //! layer does not care which one was used.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+
 pub const COLOR_BACKGROUND: u32 = 0xfff5_fafd;
 pub const COLOR_BORDER: u32 = 0xffc3_dbe8;
 pub const COLOR_SELECTED: u32 = 0xff66_ccff;
@@ -289,6 +295,31 @@ impl PopupStyle {
             ..*self
         }
     }
+
+    /// Resize the geometry for a fractional HiDPI buffer.
+    ///
+    /// Used by the X11/XWayland candidate window, whose pixel size follows the
+    /// XWayland output scale (for example 1.5 on a 150% display). X11 has no
+    /// `buffer_scale`, so the rendered metrics themselves are rounded to the
+    /// nearest physical pixel.
+    pub fn scaled_by(&self, factor: f64) -> Self {
+        let factor = if factor.is_finite() && factor >= 1.0 {
+            factor.min(8.0)
+        } else {
+            1.0
+        };
+        let metric = |value: i32| -> i32 { ((value as f64 * factor).round() as i32).max(1) };
+        Self {
+            char_width: metric(self.char_width),
+            line_height: metric(self.line_height),
+            max_width: metric(self.max_width),
+            padding: ((self.padding as f64 * factor).round() as i32).max(0),
+            corner_radius: ((self.corner_radius as f64 * factor).round() as i32).max(0),
+            font_px: metric(self.font_px),
+            scale: ((self.scale as f64 * factor).round() as i32).max(1),
+            ..*self
+        }
+    }
 }
 
 /// Which font a candidate row should use.
@@ -331,15 +362,33 @@ pub fn render_candidates_styled(
     selected: usize,
     style: &PopupStyle,
 ) -> Option<RenderedPopup> {
+    render_candidates_styled_with_preedit(None, candidates, selected, style)
+}
+
+/// Bitmap-font fallback with an optional preedit line above the candidates.
+/// The preedit row is unnumbered and never selected.
+pub fn render_candidates_styled_with_preedit(
+    preedit: Option<&str>,
+    candidates: &[String],
+    selected: usize,
+    style: &PopupStyle,
+) -> Option<RenderedPopup> {
     if candidates.is_empty() {
         return None;
     }
 
-    let lines: Vec<String> = candidates
-        .iter()
-        .enumerate()
-        .map(|(index, candidate)| format!("{}. {}", index + 1, candidate))
-        .collect();
+    let preedit = preedit.filter(|text| !text.is_empty());
+    let preedit_rows = usize::from(preedit.is_some());
+    let mut lines: Vec<String> = Vec::with_capacity(candidates.len() + preedit_rows);
+    if let Some(preedit) = preedit {
+        lines.push(preedit.to_owned());
+    }
+    lines.extend(
+        candidates
+            .iter()
+            .enumerate()
+            .map(|(index, candidate)| format!("{}. {}", index + 1, candidate)),
+    );
     let max_chars = lines
         .iter()
         .map(|line| line.chars().count())
@@ -353,16 +402,20 @@ pub fn render_candidates_styled(
 
     paint_panel(&mut pixels, width, height, style);
 
-    for (index, line) in lines.iter().enumerate() {
-        let y = style.padding + index as i32 * line_height;
-        let selected_row = index == selected;
+    for (line_index, line) in lines.iter().enumerate() {
+        let y = style.padding + line_index as i32 * line_height;
+        let candidate_index = line_index.checked_sub(preedit_rows);
+        let selected_row = candidate_index == Some(selected);
         if selected_row {
             paint_selection(&mut pixels, width, height, y, style);
         }
 
         let max_width_chars = ((width - style.padding * 2) / style.char_width).max(1) as usize;
         let truncated: String = line.chars().take(max_width_chars).collect();
-        let (prefix, candidate) = split_line(&truncated, index);
+        let (prefix, candidate) = match candidate_index {
+            Some(index) => split_line(&truncated, index),
+            None => ("", truncated.as_str()),
+        };
         let (prefix_color, text_color) = row_colors(selected_row, style);
         let mut pen_x = style.padding;
         draw_bitmap_text(
@@ -402,11 +455,12 @@ pub fn render_candidates_styled(
 /// Missing code points fall back to the installed Lorchin Sans (落尘无衬)
 /// P0/P2 fonts before the primary face's `.notdef` is used.
 pub struct FontRenderer {
-    font: fontdue::Font,
-    fallbacks: Vec<std::sync::Arc<fontdue::Font>>,
+    font: FontSource,
+    fallbacks: Vec<Arc<FontSource>>,
     collection_index: u32,
-    path: std::path::PathBuf,
+    path: PathBuf,
     bundled: bool,
+    cache: Mutex<GlyphCache>,
 }
 
 impl std::fmt::Debug for FontRenderer {
@@ -415,6 +469,101 @@ impl std::fmt::Debug for FontRenderer {
             .field("path", &self.path)
             .field("collection_index", &self.collection_index)
             .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
+enum FontBytes {
+    Mapped(Arc<memmap2::Mmap>),
+    Owned(Arc<[u8]>),
+}
+
+impl FontBytes {
+    fn load(path: &Path) -> Option<Self> {
+        let file = std::fs::File::open(path).ok()?;
+        // The font files installed with Miuni are read-only package data. A
+        // read-only mapping lets the kernel page in only the tables/glyphs
+        // actually touched instead of copying 58 MB into private heap.
+        match unsafe { memmap2::Mmap::map(&file) } {
+            Ok(mapped) => Some(Self::Mapped(Arc::new(mapped))),
+            Err(_) => std::fs::read(path)
+                .ok()
+                .map(|bytes| Self::Owned(bytes.into())),
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Mapped(mapped) => mapped.as_ref(),
+            Self::Owned(bytes) => bytes.as_ref(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct FontSource {
+    bytes: FontBytes,
+    index: u32,
+}
+
+impl FontSource {
+    fn from_path(path: &Path, index: u32) -> Option<Self> {
+        let source = Self {
+            bytes: FontBytes::load(path)?,
+            index,
+        };
+        FontRef::try_from_slice_and_index(source.bytes.as_slice(), index).ok()?;
+        Some(source)
+    }
+
+    fn with_font<R>(&self, read: impl for<'a> FnOnce(&FontRef<'a>) -> R) -> R {
+        let font = FontRef::try_from_slice_and_index(self.bytes.as_slice(), self.index)
+            .expect("font was validated when loaded");
+        read(&font)
+    }
+
+    fn has_glyph(&self, ch: char) -> bool {
+        self.with_font(|font| font.glyph_id(ch).0 != 0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct GlyphMetrics {
+    xmin: i32,
+    top: i32,
+    width: usize,
+    height: usize,
+    advance_width: f32,
+}
+
+struct RasterGlyph {
+    metrics: GlyphMetrics,
+    bitmap: Box<[u8]>,
+}
+
+#[derive(Default)]
+struct GlyphCache {
+    glyphs: HashMap<(char, u32), Arc<RasterGlyph>>,
+    advances: HashMap<(char, u32), f32>,
+    sources: HashMap<char, usize>,
+}
+
+const GLYPH_CACHE_LIMIT: usize = 4096;
+const METRIC_CACHE_LIMIT: usize = 8192;
+
+fn scale_for<F: Font>(font: &F, px: f32) -> PxScale {
+    let height = font.height_unscaled();
+    let units = font
+        .units_per_em()
+        .filter(|units| *units > 0.0)
+        .unwrap_or(height);
+    if height > 0.0 && units > 0.0 {
+        // fontdue historically took pixels-per-em; ab_glyph scales relative
+        // to the face's ascent-descent height. This conversion keeps the
+        // visible glyph size identical to the old renderer.
+        PxScale::from(px * height / units)
+    } else {
+        PxScale::from(px)
     }
 }
 
@@ -478,7 +627,7 @@ impl FontRenderer {
         bundled: bool,
     ) -> Option<Self> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).ok()?;
+        let bytes = FontBytes::load(path)?;
         let indices: &[u32] = if path
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("ttc"))
@@ -487,51 +636,37 @@ impl FontRenderer {
         } else {
             &[0]
         };
-        Self::from_bytes(&bytes, indices, path, bundled)
+        for &collection_index in indices {
+            let source = FontSource {
+                bytes: bytes.clone(),
+                index: collection_index,
+            };
+            if FontRef::try_from_slice_and_index(source.bytes.as_slice(), collection_index).is_ok()
+            {
+                return Some(Self {
+                    font: source,
+                    fallbacks: Self::bundled_fallbacks().to_vec(),
+                    collection_index,
+                    path: path.to_path_buf(),
+                    bundled,
+                    cache: Mutex::new(GlyphCache::default()),
+                });
+            }
+        }
+        None
     }
 
-    fn parse_font(bytes: &[u8], collection_index: u32) -> Option<fontdue::Font> {
-        let settings = fontdue::FontSettings {
-            collection_index,
-            scale: 40.0,
-            ..fontdue::FontSettings::default()
-        };
-        fontdue::Font::from_bytes(bytes, settings).ok()
-    }
-
-    fn bundled_fallbacks() -> &'static [std::sync::Arc<fontdue::Font>] {
-        use std::sync::{Arc, OnceLock};
-        static FALLBACKS: OnceLock<Vec<Arc<fontdue::Font>>> = OnceLock::new();
+    fn bundled_fallbacks() -> &'static [Arc<FontSource>] {
+        static FALLBACKS: OnceLock<Vec<Arc<FontSource>>> = OnceLock::new();
         FALLBACKS.get_or_init(|| {
             [BUNDLED_LORCHIN_P0_FILE, BUNDLED_LORCHIN_P2_FILE]
                 .into_iter()
                 .filter_map(|file| {
                     let path = miuni_data::font_path(file).ok()?;
-                    let bytes = std::fs::read(&path).ok()?;
-                    Self::parse_font(&bytes, 0).map(Arc::new)
+                    FontSource::from_path(&path, 0).map(Arc::new)
                 })
                 .collect()
         })
-    }
-
-    fn from_bytes(
-        bytes: &[u8],
-        indices: &[u32],
-        path: impl AsRef<std::path::Path>,
-        bundled: bool,
-    ) -> Option<Self> {
-        for &collection_index in indices {
-            if let Some(font) = Self::parse_font(bytes, collection_index) {
-                return Some(Self {
-                    font,
-                    fallbacks: Self::bundled_fallbacks().to_vec(),
-                    collection_index,
-                    path: path.as_ref().to_path_buf(),
-                    bundled,
-                });
-            }
-        }
-        None
     }
 
     /// Load the default font installed for `role`.
@@ -603,29 +738,126 @@ impl FontRenderer {
         &self.path
     }
 
-    fn font_for_char(&self, ch: char) -> &fontdue::Font {
-        if self.font.has_glyph(ch) {
-            return &self.font;
+    fn cache(&self) -> std::sync::MutexGuard<'_, GlyphCache> {
+        self.cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn source_index(&self, ch: char) -> usize {
+        if let Some(&index) = self.cache().sources.get(&ch) {
+            return index;
         }
-        for fallback in &self.fallbacks {
-            if fallback.has_glyph(ch) {
-                return fallback;
-            }
+        let index = if self.font.has_glyph(ch) {
+            0
+        } else {
+            self.fallbacks
+                .iter()
+                .position(|fallback| fallback.has_glyph(ch))
+                .map_or(0, |index| index + 1)
+        };
+        let mut cache = self.cache();
+        if cache.sources.len() >= METRIC_CACHE_LIMIT {
+            cache.sources.clear();
         }
-        &self.font
+        cache.sources.insert(ch, index);
+        index
+    }
+
+    fn source(&self, index: usize) -> &FontSource {
+        if index == 0 {
+            &self.font
+        } else {
+            &self.fallbacks[index - 1]
+        }
+    }
+
+    fn source_for(&self, ch: char) -> &FontSource {
+        self.source(self.source_index(ch))
+    }
+
+    #[cfg(test)]
+    fn primary_has_glyph(&self, ch: char) -> bool {
+        self.font.has_glyph(ch)
     }
 
     #[cfg(test)]
     fn has_glyph(&self, ch: char) -> bool {
-        self.font_for_char(ch).has_glyph(ch)
+        self.font.has_glyph(ch) || self.fallbacks.iter().any(|fallback| fallback.has_glyph(ch))
     }
 
-    fn rasterize(&self, ch: char, px: f32) -> (fontdue::Metrics, Vec<u8>) {
-        self.font_for_char(ch).rasterize(ch, px)
+    fn glyph(&self, ch: char, px: f32) -> Arc<RasterGlyph> {
+        let key = (ch, px.to_bits());
+        if let Some(glyph) = self.cache().glyphs.get(&key) {
+            return glyph.clone();
+        }
+        let source = self.source_for(ch);
+        let raster = source.with_font(|font| {
+            let scale = scale_for(font, px);
+            let scaled = font.as_scaled(scale);
+            let glyph_id = font.glyph_id(ch);
+            let advance_width = scaled.h_advance(glyph_id);
+            let Some(outlined) = font.outline_glyph(glyph_id.with_scale(scale)) else {
+                return RasterGlyph {
+                    metrics: GlyphMetrics {
+                        advance_width,
+                        ..GlyphMetrics::default()
+                    },
+                    bitmap: Box::new([]),
+                };
+            };
+            let bounds = outlined.px_bounds();
+            let width = bounds.width().max(0.0) as usize;
+            let height = bounds.height().max(0.0) as usize;
+            let mut bitmap = vec![0u8; width.saturating_mul(height)];
+            outlined.draw(|x, y, coverage| {
+                let x = x as usize;
+                let y = y as usize;
+                if x < width && y < height {
+                    bitmap[y * width + x] = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            });
+            RasterGlyph {
+                metrics: GlyphMetrics {
+                    xmin: bounds.min.x.round() as i32,
+                    top: bounds.min.y.round() as i32,
+                    width,
+                    height,
+                    advance_width,
+                },
+                bitmap: bitmap.into_boxed_slice(),
+            }
+        });
+        let glyph = Arc::new(raster);
+        let mut cache = self.cache();
+        if cache.glyphs.len() >= GLYPH_CACHE_LIMIT {
+            cache.glyphs.clear();
+        }
+        cache.glyphs.insert(key, glyph.clone());
+        glyph
     }
 
     fn advance(&self, ch: char, px: f32) -> f32 {
-        self.font_for_char(ch).metrics(ch, px).advance_width
+        let key = (ch, px.to_bits());
+        if let Some(advance) = self.cache().advances.get(&key) {
+            return *advance;
+        }
+        let source = self.source_for(ch);
+        let advance = source.with_font(|font| {
+            let scaled = font.as_scaled(scale_for(font, px));
+            scaled.h_advance(font.glyph_id(ch))
+        });
+        let mut cache = self.cache();
+        if cache.advances.len() >= METRIC_CACHE_LIMIT {
+            cache.advances.clear();
+        }
+        cache.advances.insert(key, advance);
+        advance
+    }
+
+    fn ascent(&self, px: f32) -> f32 {
+        self.font
+            .with_font(|font| font.as_scaled(scale_for(font, px)).ascent())
     }
 
     fn text_width(&self, text: &str, px: f32) -> i32 {
@@ -682,7 +914,7 @@ pub fn render_candidates_with_font(
     renderer: &FontRenderer,
 ) -> Option<RenderedPopup> {
     let renderers = vec![renderer; candidates.len()];
-    render_candidates_with_renderers(candidates, &renderers, selected, style)
+    render_candidates_with_renderers(candidates, &renderers, None, selected, style)
 }
 
 /// Render each candidate with the font for its language.
@@ -690,6 +922,20 @@ pub fn render_candidates_with_font(
 /// `roles` is indexed like `candidates`; missing entries use
 /// [`FontRole::Chinese`]. Returns `None` when neither font is available.
 pub fn render_candidates_with_font_set(
+    candidates: &[String],
+    roles: &[FontRole],
+    selected: usize,
+    style: &PopupStyle,
+    fonts: &FontSet,
+) -> Option<RenderedPopup> {
+    render_candidates_with_font_set_preedit(None, candidates, roles, selected, style, fonts)
+}
+
+/// Render candidates with a real font and an optional server-drawn preedit
+/// line above them (used by the X11/XWayland candidate window for styles
+/// where the client expects the input method to display the preedit).
+pub fn render_candidates_with_font_set_preedit(
+    preedit: Option<&str>,
     candidates: &[String],
     roles: &[FontRole],
     selected: usize,
@@ -704,29 +950,41 @@ pub fn render_candidates_with_font_set(
         let role = roles.get(index).copied().unwrap_or_default();
         renderers.push(fonts.renderer(role)?);
     }
-    render_candidates_with_renderers(candidates, &renderers, selected, style)
+    let preedit = preedit.filter(|text| !text.is_empty());
+    let preedit = match preedit {
+        Some(text) => Some((text, fonts.renderer(FontRole::Chinese)?)),
+        None => None,
+    };
+    render_candidates_with_renderers(candidates, &renderers, preedit, selected, style)
 }
 
 fn render_candidates_with_renderers(
     candidates: &[String],
     renderers: &[&FontRenderer],
+    preedit: Option<(&str, &FontRenderer)>,
     selected: usize,
     style: &PopupStyle,
 ) -> Option<RenderedPopup> {
     if candidates.is_empty() || renderers.len() != candidates.len() {
         return None;
     }
-
-    let lines: Vec<String> = candidates
-        .iter()
-        .enumerate()
-        .map(|(index, candidate)| format!("{}. {}", index + 1, candidate))
-        .collect();
+    let preedit_rows = usize::from(preedit.is_some());
+    let mut lines: Vec<String> = Vec::with_capacity(candidates.len() + preedit_rows);
+    let mut line_renderers: Vec<&FontRenderer> =
+        Vec::with_capacity(candidates.len() + preedit_rows);
+    if let Some((text, renderer)) = preedit {
+        lines.push(text.to_owned());
+        line_renderers.push(renderer);
+    }
+    for (index, candidate) in candidates.iter().enumerate() {
+        lines.push(format!("{}. {}", index + 1, candidate));
+        line_renderers.push(renderers[index]);
+    }
     let px = style.font_px.max(10) as f32;
     let max_text_width = (style.max_width - style.padding * 2 - 4).max(1);
     let widest = lines
         .iter()
-        .zip(renderers)
+        .zip(&line_renderers)
         .map(|(line, renderer)| renderer.text_width(line, px).min(max_text_width))
         .max()
         .unwrap_or(0);
@@ -739,21 +997,16 @@ fn render_candidates_with_renderers(
 
     // A shared baseline keeps rows aligned when the two fonts have different
     // ascents.
-    let ascent = renderers
+    let ascent = line_renderers
         .iter()
-        .map(|renderer| {
-            renderer
-                .font
-                .horizontal_line_metrics(px)
-                .map(|metrics| metrics.ascent)
-                .unwrap_or(px * 0.8)
-        })
+        .map(|renderer| renderer.ascent(px))
         .fold(0.0_f32, f32::max);
 
-    for (index, line) in lines.iter().enumerate() {
-        let renderer = renderers[index];
-        let y = style.padding + index as i32 * line_height;
-        let selected_row = index == selected;
+    for (line_index, line) in lines.iter().enumerate() {
+        let renderer = line_renderers[line_index];
+        let y = style.padding + line_index as i32 * line_height;
+        let candidate_index = line_index.checked_sub(preedit_rows);
+        let selected_row = candidate_index == Some(selected);
         if selected_row {
             paint_selection(&mut pixels, width, height, y, style);
         }
@@ -770,7 +1023,10 @@ fn render_candidates_with_renderers(
             used += advance;
         }
 
-        let (prefix, candidate) = split_line(&text, index);
+        let (prefix, candidate) = match candidate_index {
+            Some(index) => split_line(&text, index),
+            None => ("", text.as_str()),
+        };
         let (prefix_color, text_color) = row_colors(selected_row, style);
         let baseline = y + ascent.round() as i32;
         let mut pen_x = style.padding;
@@ -885,12 +1141,13 @@ fn draw_font_text(
 ) -> i32 {
     let mut pen_x = start_x;
     for ch in text.chars() {
-        let (metrics, bitmap) = renderer.rasterize(ch, px);
+        let glyph = renderer.glyph(ch, px);
+        let metrics = glyph.metrics;
         let gx = pen_x + metrics.xmin;
-        let gy = baseline - metrics.ymin - metrics.height as i32;
+        let gy = baseline + metrics.top;
         for row in 0..metrics.height {
             for column in 0..metrics.width {
-                let coverage = bitmap[row * metrics.width + column];
+                let coverage = glyph.bitmap[row * metrics.width + column];
                 if coverage != 0 {
                     blend_pixel(
                         pixels,
@@ -1130,6 +1387,45 @@ mod tests {
     }
 
     #[test]
+    fn fractional_style_scales_for_xwayland_popups() {
+        let base = PopupStyle::default();
+        let scaled = base.scaled_by(1.5);
+        assert_eq!(scaled.line_height, 33);
+        assert_eq!(scaled.padding, 12);
+        assert_eq!(scaled.corner_radius, 24);
+        assert_eq!(scaled.font_px, 27);
+        assert_eq!(base.scaled_by(0.0).line_height, base.line_height);
+    }
+
+    #[test]
+    fn preedit_row_is_rendered_above_candidates() {
+        let style = PopupStyle::default();
+        let candidates = vec!["你".to_owned(), "呢".to_owned()];
+        let plain = render_candidates_styled(&candidates, 0, &style).unwrap();
+        let with_preedit =
+            render_candidates_styled_with_preedit(Some("ni"), &candidates, 0, &style).unwrap();
+        assert_eq!(with_preedit.height, plain.height + style.line_height);
+        assert_ne!(with_preedit.pixels, plain.pixels);
+
+        let fonts = FontSet::discover(None, None);
+        let roles = [FontRole::Chinese; 2];
+        if let Some(plain) = render_candidates_with_font_set(&candidates, &roles, 0, &style, &fonts)
+        {
+            let with_preedit = render_candidates_with_font_set_preedit(
+                Some("ni"),
+                &candidates,
+                &roles,
+                0,
+                &style,
+                &fonts,
+            )
+            .unwrap();
+            assert_eq!(with_preedit.height, plain.height + style.line_height);
+            assert_ne!(with_preedit.pixels, plain.pixels);
+        }
+    }
+
+    #[test]
     fn rounded_corners_are_transparent() {
         let rendered = render_candidates(&["hello".into()], 0).unwrap();
         let width = rendered.width;
@@ -1172,7 +1468,7 @@ mod tests {
         // MiSans lacks extension B (and the newest basic-block tail); Lorchin
         // Sans P0/P2 cover them.
         let missing = "𠀀";
-        assert!(!chinese.font.has_glyph('𠀀'));
+        assert!(!chinese.primary_has_glyph('𠀀'));
         assert!(chinese.has_glyph('𠀀'));
         assert!(chinese.has_glyph('鿰'));
 

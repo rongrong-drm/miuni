@@ -10,50 +10,115 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="profiles_group">
         <property name="title" translatable="yes">输入模式</property>
-        <property name="description" translatable="yes">Ctrl+Space 在模式 1 / 2 / 3 之间循环切换。每种模式可选择 1+1、1+1+1、2+1 或 mixed，并自定义语言与权重。</property>
         <child>
           <object class="AdwComboRow" id="profile_1_kind">
-            <property name="title" translatable="yes">模式 1 类型</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-paged-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwEntryRow" id="profile_1_languages">
-            <property name="title" translatable="yes">模式 1 语言与权重</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwComboRow" id="profile_2_kind">
-            <property name="title" translatable="yes">模式 2 类型</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-paged-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwEntryRow" id="profile_2_languages">
-            <property name="title" translatable="yes">模式 2 语言与权重</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwComboRow" id="profile_3_kind">
-            <property name="title" translatable="yes">模式 3 类型</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-paged-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwEntryRow" id="profile_3_languages">
-            <property name="title" translatable="yes">模式 3 语言与权重</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
-          <object class="AdwComboRow" id="shift_tap_row"></object>
+          <object class="AdwComboRow" id="shift_tap_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
     <child>
       <object class="AdwPreferencesGroup" id="mode_bindings_group">
         <property name="title" translatable="yes">模式切换按键</property>
-        <property name="description" translatable="yes">格式 trigger=action，例如 ctrl+space=cycle、alt+1=activate:1。</property>
         <child>
           <object class="AdwExpanderRow" id="mode_bindings_row">
             <property name="title" translatable="yes">模式切换绑定</property>
             <property name="subtitle"></property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">keyboard-brightness-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="add_mode_binding_button">
                 <property name="icon-name">list-add-symbolic</property>
@@ -70,12 +135,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     </child>
     <child>
       <object class="AdwPreferencesGroup" id="bindings_group">
-        <property name="title" translatable="yes">模式内部槽位切换按键</property>
-        <property name="description" translatable="yes">1+1+1 与 2+1 模式内部使用，格式 trigger=action，例如 shift-tap=cycle、alt+1=activate:1。</property>
+        <property name="title" translatable="yes">槽位切换按键</property>
         <child>
           <object class="AdwExpanderRow" id="bindings_row">
             <property name="title" translatable="yes">槽位切换绑定</property>
             <property name="subtitle"></property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-grid-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="add_binding_button">
                 <property name="icon-name">list-add-symbolic</property>

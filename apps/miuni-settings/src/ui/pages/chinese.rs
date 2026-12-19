@@ -111,7 +111,6 @@ impl ChinesePage {
             (&self.imp().pinyin_switch, "pinyin"),
             (&self.imp().wubi_switch, "wubi"),
         ] {
-            row.set_subtitle(&gettext("参与同一段组字；至少启用一种"));
             row.connect_active_notify(glib::clone!(
                 #[weak]
                 controller,
@@ -222,7 +221,7 @@ impl SettingsPage for ChinesePage {
         );
         let dictionary = controller.get_text("zh.pinyin.dictionary");
         let subtitle = if dictionary.trim().is_empty() {
-            gettext("随应用安装的 MIT + 万象拼音词库")
+            gettext("内置 · MIT + 万象")
         } else {
             row::display_path(&dictionary)
         };
@@ -231,7 +230,7 @@ impl SettingsPage for ChinesePage {
             .set_sensitive(!dictionary.trim().is_empty());
         let table = controller.get_text("zh.wubi.table");
         let table_subtitle = if table.trim().is_empty() {
-            gettext("随应用安装的水杉 98 五笔词库")
+            gettext("内置 · 水杉 98")
         } else {
             row::display_path(&table)
         };

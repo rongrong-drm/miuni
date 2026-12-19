@@ -131,7 +131,7 @@ pub fn load_entries(tsv: &Path) -> Result<Vec<Entry>, String> {
         for candidate in candidates {
             entries.push(Entry {
                 code: code.to_owned(),
-                surface: candidate.surface.clone(),
+                surface: candidate.surface.to_owned(),
                 weight: candidate.weight,
             });
         }

@@ -11,27 +11,27 @@ use miuni_config::{Status, find_spec};
 pub fn option_title(path: &str) -> String {
     let title = match path {
         "profiles.bindings" => "模式切换按键",
-        "profiles.1.kind" => "模式 1 类型",
-        "profiles.1.languages" => "模式 1 语言与权重",
-        "profiles.2.kind" => "模式 2 类型",
-        "profiles.2.languages" => "模式 2 语言与权重",
-        "profiles.3.kind" => "模式 3 类型",
-        "profiles.3.languages" => "模式 3 语言与权重",
+        "profiles.1.kind" => "模式 1 · 结构",
+        "profiles.1.languages" => "模式 1 · 语言权重",
+        "profiles.2.kind" => "模式 2 · 结构",
+        "profiles.2.languages" => "模式 2 · 语言权重",
+        "profiles.3.kind" => "模式 3 · 结构",
+        "profiles.3.languages" => "模式 3 · 语言权重",
         "slots.bindings" => "内部槽位切换按键",
         "slots.shift_tap" => "Shift 单击",
         "modes.u.enabled" => "启用 U 模式",
         "modes.u.trigger" => "U 模式触发键",
-        "modes.u.cjk_only" => "仅限 CJK 统一表意文字",
+        "modes.u.cjk_only" => "仅限 CJK 表意文字",
         "modes.v.enabled" => "启用 V 模式",
         "modes.v.trigger" => "V 模式触发键",
         "modes.v.symbols" => "数字符号组",
         "reload.enabled" => "自动热重载",
-        "composition.max_candidates" => "候选数量上限",
-        "composition.language_weight" => "语言权重强度",
-        "composition.switch_penalty" => "切换语言代价",
+        "composition.max_candidates" => "候选上限",
+        "composition.language_weight" => "语言权重",
+        "composition.switch_penalty" => "切换代价",
         "composition.partial_penalty" => "半成品代价",
-        "composition.prior_weight" => "语言先验权重",
-        "composition.span_evidence_weight" => "片段证据权重",
+        "composition.prior_weight" => "先验权重",
+        "composition.span_evidence_weight" => "片段证据",
         "candidates.page_size" => "每页候选数",
         "candidates.font" => "中文字体",
         "candidates.japanese_font" => "日文字体",
@@ -83,10 +83,13 @@ pub fn apply_row(widget: &impl IsA<gtk::Widget>, path: &str) {
     let widget = widget.upcast_ref::<gtk::Widget>();
     if let Some(row) = widget.downcast_ref::<adw::PreferencesRow>() {
         row.set_title(&option_title(path));
-        row.set_tooltip_text(Some(&format!("{path}\n{}", option_subtitle(path))));
+        let description = option_subtitle(path);
+        row.set_tooltip_text((!description.is_empty()).then_some(description.as_str()));
     }
     if let Some(row) = widget.downcast_ref::<adw::ActionRow>() {
-        row.set_subtitle(&option_subtitle(path));
+        // Schema descriptions stay available as tooltips; visible rows use
+        // concise titles plus their controls/status badges.
+        row.set_subtitle("");
     }
 }
 
@@ -102,18 +105,18 @@ pub fn language_name(code: &str) -> String {
 
 pub fn shift_tap_name(value: &str) -> String {
     gettext(match value {
-        "forward" => "立即转发（零延迟）",
-        "swallow" => "完全吞掉（组合键有延迟）",
+        "forward" => "立即转发",
+        "swallow" => "吞掉单击",
         other => other,
     })
 }
 
 pub fn assembly_mode_name(value: &str) -> String {
     gettext(match value {
-        "1+1" => "1+1 双语言混合",
-        "slots" | "1+1+1" => "1+1+1 单语言槽位",
-        "2+1" => "2+1 混合 + 单语言",
-        "mixed" => "3 语言加权混合",
+        "1+1" => "1+1 混合",
+        "slots" | "1+1+1" => "1+1+1 槽位",
+        "2+1" => "2+1 混合 + 单槽",
+        "mixed" => "3 语言混合",
         other => other,
     })
 }

@@ -10,6 +10,7 @@ members = [
     "crates/miuni-config",
     "crates/miuni-settings-core",
     "crates/miuni-ui",
+    "crates/miuni-xim",
     "crates/miuni-cjk",
     "crates/miuni-data",
     "crates/miuni-dict",
@@ -43,6 +44,7 @@ miuni-langid = { path = "crates/miuni-langid" }
 miuni-config = { path = "crates/miuni-config" }
 miuni-settings-core = { path = "crates/miuni-settings-core" }
 miuni-ui = { path = "crates/miuni-ui" }
+miuni-xim = { path = "crates/miuni-xim" }
 miuni-cjk = { path = "crates/miuni-cjk" }
 miuni-data = { path = "crates/miuni-data" }
 miuni-dict = { path = "crates/miuni-dict" }
@@ -56,7 +58,9 @@ wayland-backend = "0.3"
 wayland-protocols = { version = "0.31", features = ["client", "unstable"] }
 xkbcommon = "0.8"
 tempfile = "3"
-fontdue = "0.9"
+ab_glyph = { version = "0.2", default-features = false, features = ["std"] }
+memmap2 = "0.9"
+rayon = "1"
 toml = "0.8"
 
 [profile.release]

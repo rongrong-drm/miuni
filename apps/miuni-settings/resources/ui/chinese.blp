@@ -9,11 +9,31 @@ template $MiuniChinesePage : Adw.PreferencesPage {
 
     Adw.SwitchRow pinyin_switch {
       title: _("启用拼音");
+
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.SwitchRow wubi_switch {
       title: _("启用五笔");
+
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.SwitchRow traditional_row {
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-locale-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
@@ -21,17 +41,39 @@ template $MiuniChinesePage : Adw.PreferencesPage {
     title: _("拼音");
 
     Adw.SwitchRow double_pinyin_row {
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ComboRow double_pinyin_scheme_row {
+      [prefix]
+      Image {
+        icon-name: "view-grid-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ActionRow dictionary_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "accessories-dictionary-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "document-open-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_dictionary_button {
         icon-name: "edit-clear-symbolic";
@@ -46,14 +88,30 @@ template $MiuniChinesePage : Adw.PreferencesPage {
     title: _("五笔");
 
     Adw.ComboRow wubi_version_row {
+      [prefix]
+      Image {
+        icon-name: "view-grid-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ActionRow wubi_table_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "accessories-dictionary-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "document-open-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_table_button {
         icon-name: "edit-clear-symbolic";

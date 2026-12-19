@@ -16,6 +16,9 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="GtkImage">
         <property name="icon-name">accessories-dictionary-symbolic</property>
+        <style>
+          <class name="list-icon"/>
+        </style>
         <property name="valign">3</property>
       </object>
     </child>
@@ -44,7 +47,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="GtkLabel" id="enabled_label">
         <style>
-          <class name="dim-label"/>
+          <class name="count-badge"/>
         </style>
         <property name="valign">3</property>
       </object>

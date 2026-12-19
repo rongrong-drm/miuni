@@ -8,14 +8,30 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     title: _("候选列表");
 
     Adw.SpinRow page_size_row {
+      [prefix]
+      Image {
+        icon-name: "view-paged-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ActionRow font_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "font-x-generic-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "document-open-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_font_button {
         icon-name: "edit-clear-symbolic";
@@ -27,10 +43,20 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
 
     Adw.ActionRow japanese_font_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "font-x-generic-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "document-open-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_japanese_font_button {
         icon-name: "edit-clear-symbolic";
@@ -43,27 +69,69 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
 
   Adw.PreferencesGroup popup_group {
     title: _("候选窗口");
-    description: _("这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。颜色设为“自动”时使用所选主题的 Material 3 配色。");
 
     Adw.ComboRow theme_row {
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-appearance-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SpinRow char_width_row {
+      [prefix]
+      Image {
+        icon-name: "format-text-bold-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SpinRow line_height_row {
+      [prefix]
+      Image {
+        icon-name: "view-restore-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SpinRow max_width_row {
+      [prefix]
+      Image {
+        icon-name: "zoom-fit-best-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SpinRow padding_row {
+      [prefix]
+      Image {
+        icon-name: "view-paged-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SpinRow corner_radius_row {
+      [prefix]
+      Image {
+        icon-name: "view-grid-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ActionRow background_row {
+      [prefix]
+      Image {
+        icon-name: "color-select-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button clear_background_button {
         icon-name: "edit-clear-symbolic";
@@ -71,6 +139,7 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
         valign: center;
         tooltip-text: _("跟随主题颜色");
       }
+
       [suffix]
       ColorDialogButton background_color {
         valign: center;
@@ -82,6 +151,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     }
 
     Adw.ActionRow border_row {
+      [prefix]
+      Image {
+        icon-name: "color-select-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button clear_border_button {
         icon-name: "edit-clear-symbolic";
@@ -89,6 +165,7 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
         valign: center;
         tooltip-text: _("跟随主题颜色");
       }
+
       [suffix]
       ColorDialogButton border_color {
         valign: center;
@@ -100,6 +177,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     }
 
     Adw.ActionRow selected_row {
+      [prefix]
+      Image {
+        icon-name: "color-select-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button clear_selected_button {
         icon-name: "edit-clear-symbolic";
@@ -107,6 +191,7 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
         valign: center;
         tooltip-text: _("跟随主题颜色");
       }
+
       [suffix]
       ColorDialogButton selected_color {
         valign: center;
@@ -118,6 +203,13 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
     }
 
     Adw.ActionRow text_row {
+      [prefix]
+      Image {
+        icon-name: "color-select-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button clear_text_button {
         icon-name: "edit-clear-symbolic";
@@ -125,6 +217,7 @@ template $MiuniCandidatesPage : Adw.PreferencesPage {
         valign: center;
         tooltip-text: _("跟随主题颜色");
       }
+
       [suffix]
       ColorDialogButton text_color {
         valign: center;

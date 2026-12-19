@@ -18,11 +18,18 @@ use std::sync::{Arc, OnceLock};
 
 use miuni_core::{BytePos, LanguageId, ModuleId};
 use miuni_dict::{DictError, Dictionary};
-use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor};
+use miuni_module::{
+    Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor, dedup_edges,
+};
 
 const MODULE_ID: ModuleId = ModuleId("zh-wubi");
-const MAX_EDGES: usize = 40;
-const MAX_PREFIX_KEYS: usize = 512;
+/// Edges kept per analyze() call. Short wubi codes prefix-match many
+/// characters/words, so this needs to be in the hundreds for the paging
+/// candidate list mainstream IMEs offer; the decoder's top_k is the
+/// final cut.
+const MAX_EDGES: usize = 192;
+const MAX_PREFIX_KEYS: usize = 2048;
+const MAX_PREFIX_EDGES: usize = 96;
 /// Shuishan Wubi 98 table converted to Miuni TSV and installed with the app.
 const DEFAULT_DICTIONARY_FILE: &str = "wubi-shuishan.tsv";
 
@@ -91,9 +98,8 @@ pub fn version_by_id(id: &str) -> Option<Box<dyn WubiVersion>> {
 fn load_bundled_dictionary() -> Result<Arc<Dictionary>, String> {
     let path =
         miuni_data::dictionary_path(DEFAULT_DICTIONARY_FILE).map_err(|error| error.to_string())?;
-    let mut dictionary = Dictionary::load(&path)
+    let dictionary = Dictionary::load_sorted_filtered(&path, miuni_cjk::is_all_unified_ideographs)
         .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
-    dictionary.retain_unified_ideographs();
     Ok(Arc::new(dictionary))
 }
 
@@ -132,8 +138,7 @@ impl WubiModule {
         kind: WubiVersionKind,
         path: impl AsRef<std::path::Path>,
     ) -> Result<Self, DictError> {
-        let mut dictionary = Dictionary::load(path)?;
-        dictionary.retain_unified_ideographs();
+        let dictionary = Dictionary::load_filtered(path, miuni_cjk::is_all_unified_ideographs)?;
         Ok(Self::from_dictionary(kind, Arc::new(dictionary)))
     }
 
@@ -181,19 +186,22 @@ impl ImeModule for WubiModule {
         let mut edges = Vec::new();
         // Exact code: the common case once the full code is typed.
         for entry in self.dictionary.exact(prefix) {
-            edges.push(edge(start, end, entry.surface.clone(), 0.10, prefix));
+            edges.push(edge(start, end, entry.surface.to_owned(), 0.10, prefix));
         }
 
-        // Prefix matches: a longer code is still being typed. Rank by weight
-        // and keep the window small; every edge covers the whole typed span so
-        // the next key re-filters instead of leaving stale shorter candidates.
-        for (code, entry) in self.dictionary.prefix_ranked(prefix, MAX_PREFIX_KEYS, 12) {
+        // Prefix matches: a longer code is still being typed. Rank by weight;
+        // every edge covers the whole typed span so the next key re-filters
+        // instead of leaving stale shorter candidates.
+        for (code, entry) in
+            self.dictionary
+                .prefix_ranked(prefix, MAX_PREFIX_KEYS, MAX_PREFIX_EDGES)
+        {
             if code.len() == length {
                 continue;
             }
             let missing = (code.len() - length) as f32;
             let cost = 0.35 + 0.25 * missing;
-            edges.push(edge(start, end, entry.surface.clone(), cost, code));
+            edges.push(edge(start, end, entry.surface.to_owned(), cost, code));
         }
 
         dedup(edges)
@@ -213,23 +221,8 @@ fn edge(start: BytePos, end: BytePos, surface: String, cost: f32, code: &str) ->
     .with_reading(code.to_owned())
 }
 
-fn dedup(mut edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
-    edges.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-    let mut result: Vec<LatticeEdge> = Vec::new();
-    for edge in edges {
-        if result.iter().any(|current| {
-            current.start == edge.start
-                && current.end == edge.end
-                && current.surface == edge.surface
-        }) {
-            continue;
-        }
-        result.push(edge);
-        if result.len() >= MAX_EDGES {
-            break;
-        }
-    }
-    result
+fn dedup(edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
+    dedup_edges(edges, MAX_EDGES)
 }
 
 #[cfg(test)]
@@ -290,12 +283,15 @@ mod tests {
     fn bundled_shuishan_dictionary_is_available() {
         let dictionary = bundled_dictionary();
         assert!(!dictionary.is_empty());
-        assert_eq!(dictionary.exact("wq")[0].surface, "你");
+        assert_eq!(dictionary.exact("wq").first().unwrap().surface, "你");
         let module = WubiModule::from_dictionary(WubiVersionKind::Wubi98, dictionary);
         let edges = analyze(&module, "a", 0);
         assert_eq!(edges.first().map(|edge| edge.surface.as_str()), Some("工"));
         let edges = analyze(&module, "wq", 0);
         assert_eq!(edges.first().map(|edge| edge.surface.as_str()), Some("你"));
+        // A one-letter code prefix-matches many longer codes; keep far more
+        // than the old 40-edge cap so the list pages like a mainstream IME.
+        assert!(analyze(&module, "a", 0).len() > 40);
     }
 
     #[test]

@@ -51,7 +51,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="GtkLabel" id="footer_label">
         <style>
-          <class name="dim-label"/>
+          <class name="count-badge"/>
         </style>
         <property name="xalign">0</property>
         <property name="margin-start">6</property>

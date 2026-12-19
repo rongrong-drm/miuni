@@ -65,7 +65,7 @@
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `composition.max_candidates` | int 1..32 | `8` | 已生效 | 否 | 格解码产生的候选数量上限 |
+| `composition.max_candidates` | int 1..1024 | `256` | 已生效 | 否 | 格解码产生的候选数量上限；按 candidates.page_size 翻页，调大可翻更长的候选列表 |
 | `composition.language_weight` | float 0..10 | `1` | 已生效 | 否 | 语言权重先验的强度 |
 | `composition.switch_penalty` | float 0..10 | `0.15` | 已生效 | 否 | 同一段组字内切换语言的代价；越大越倾向单一语言 |
 | `composition.partial_penalty` | float 0..10 | `0.75` | 已生效 | 否 | 末尾仍是半成品的额外代价 |

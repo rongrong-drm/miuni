@@ -32,8 +32,6 @@ mod imp {
         #[template_child]
         pub title_label: TemplateChild<gtk::Label>,
         #[template_child]
-        pub subtitle_label: TemplateChild<gtk::Label>,
-        #[template_child]
         pub sidebar_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub back_button: TemplateChild<gtk::Button>,
@@ -244,59 +242,46 @@ impl MiuniWindow {
         let advanced = AdvancedPage::new(context);
 
         let pages = vec![
-            PageHandle::new(
-                "overview",
-                &gettext("概览"),
-                &gettext("会话、输入法协议与配置健康"),
-                "go-home-symbolic",
-                &overview,
-            ),
+            PageHandle::new("overview", &gettext("概览"), "go-home-symbolic", &overview),
             PageHandle::new(
                 "languages",
                 &gettext("语言"),
-                &gettext("槽位、拼装与切换按键"),
                 "preferences-desktop-locale-symbolic",
                 &languages,
             ),
             PageHandle::new(
                 "chinese",
                 &gettext("中文"),
-                &gettext("拼音、五笔与词库"),
                 "accessories-character-map-symbolic",
                 &chinese,
             ),
             PageHandle::new(
                 "japanese",
                 &gettext("日文"),
-                &gettext("罗马字、旧字体与词典"),
                 "input-keyboard-symbolic",
                 &japanese,
             ),
             PageHandle::new(
                 "modes",
                 &gettext("输入模式"),
-                &gettext("U 与 V 临时模式"),
                 "keyboard-brightness-symbolic",
                 &modes,
             ),
             PageHandle::new(
                 "candidates",
                 &gettext("候选与配色"),
-                &gettext("字体、尺寸和颜色"),
-                "preferences-desktop-theme-symbolic",
+                "preferences-desktop-appearance-symbolic",
                 &candidates,
             ),
             PageHandle::new(
                 "dictionaries",
                 &gettext("个人词库"),
-                &gettext("浏览与检查词条"),
                 "accessories-dictionary-symbolic",
                 &dictionaries,
             ),
             PageHandle::new(
                 "advanced",
                 &gettext("高级"),
-                &gettext("解码权重与调试"),
                 "applications-engineering-symbolic",
                 &advanced,
             ),
@@ -341,7 +326,6 @@ impl MiuniWindow {
         };
         let id = page.id;
         let title = page.title.clone();
-        let subtitle = page.subtitle.clone();
         drop(pages);
 
         while navigation_can_pop(&imp.navigation) {
@@ -349,7 +333,6 @@ impl MiuniWindow {
         }
         imp.page_stack.set_visible_child_name(id);
         imp.title_label.set_text(&title);
-        imp.subtitle_label.set_text(&subtitle);
         self.set_title(Some(&format!("{} — {title}", gettext("Miuni 设置"))));
         imp.sidebar_list
             .select_row(imp.sidebar_list.row_at_index(index as i32).as_ref());
@@ -367,7 +350,6 @@ impl MiuniWindow {
         if can_pop {
             if let Some(page) = imp.navigation.visible_page() {
                 imp.title_label.set_text(&page.title());
-                imp.subtitle_label.set_text("");
                 self.set_title(Some(&format!(
                     "{} — {}",
                     gettext("Miuni 设置"),
@@ -381,7 +363,6 @@ impl MiuniWindow {
         {
             if let Some(page) = imp.pages.borrow().get(index) {
                 imp.title_label.set_text(&page.title);
-                imp.subtitle_label.set_text(&page.subtitle);
                 self.set_title(Some(&format!("{} — {}", gettext("Miuni 设置"), page.title)));
             }
         }

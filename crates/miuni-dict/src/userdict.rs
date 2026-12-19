@@ -509,7 +509,12 @@ mod tests {
         let reloaded = UserDictStore::load(directory.path());
         assert_eq!(reloaded.list().len(), 1);
         assert_eq!(
-            reloaded.list()[0].dictionary.exact("nihao")[0].surface,
+            reloaded.list()[0]
+                .dictionary
+                .exact("nihao")
+                .first()
+                .unwrap()
+                .surface,
             "你好"
         );
     }
@@ -525,7 +530,12 @@ mod tests {
         assert_eq!(store.merged_for_language("zh").len(), 1);
         assert_eq!(store.merged_for_language("ja").len(), 1);
         assert_eq!(
-            store.merged_for_language("ja").exact("かに")[0].surface,
+            store
+                .merged_for_language("ja")
+                .exact("かに")
+                .first()
+                .unwrap()
+                .surface,
             "蟹"
         );
     }
@@ -539,7 +549,12 @@ mod tests {
             .promote("personal", "zh", "nihao", "你好")
             .expect("promote");
         assert_eq!(
-            store.merged_for_language("zh").exact("nihao")[0].weight,
+            store
+                .merged_for_language("zh")
+                .exact("nihao")
+                .first()
+                .unwrap()
+                .weight,
             USER_TOP_WEIGHT + USER_WEIGHT_BOOST
         );
 

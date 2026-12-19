@@ -440,7 +440,7 @@ mod tests {
         let snapshot = model.snapshot();
         assert!(
             model
-                .set("composition.max_candidates", Value::Integer(99))
+                .set("composition.max_candidates", Value::Integer(2048))
                 .is_err()
         );
         assert!(

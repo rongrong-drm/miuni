@@ -75,7 +75,7 @@ bindir=${bindir:-"$root/target/$triple/release"}
 # Debian / Arch accept "0.1.0-beta.1", rpm needs "~" instead of "-", Alpine
 # conventionally uses "_". Everything else is plain text, so keep them equal.
 base_version=${MIUNI_VERSION:-0.1.0}
-pre=${MIUNI_PRERELEASE:-beta.3}
+pre=${MIUNI_PRERELEASE:-beta.4}
 deb_version="${base_version}~${pre}"
 rpm_version="${base_version}~${pre}"
 pkg_version="${base_version}"        # + pkgrel below
@@ -112,16 +112,19 @@ desc_en="Miuni is a multi-language input method for Wayland (Chinese, Japanese,
 English) without IBus, Fcitx or Rime. Three customizable input modes (1+1,
 1+1+1, 2+1, weighted mixed) switch with Ctrl+Space, with modular mixed input,
 pinyin/double pinyin/wubi/romaji, U/V modes, candidate paging/selection and
-personal dictionaries. It targets niri and does not support X11 or XWayland."
+personal dictionaries. It targets niri and supports XWayland applications
+through a built-in XIM server."
 desc_zh="Miuni 是一个不依赖 IBus / Fcitx / Rime 的 Wayland 多语言输入法
 （中文、日文、英文）。支持三种可自定义输入模式（1+1、1+1+1、2+1、加权 mixed），
 使用 Ctrl+Space 切换；内置中英日混合输入、拼音/双拼/五笔/罗马字、U/V 模式、
-候选翻页与选词、个人词库等功能。目标合成器为 niri，不支持 X11 与 XWayland。"
+候选翻页与选词、个人词库等功能。目标合成器为 niri，并通过内置 XIM 服务支持
+XWayland 应用。"
 desc_ja="Miuni は IBus / Fcitx / Rime に依存しない Wayland 向け多言語入力
 メソッド（中国語・日本語・英語）です。3 つのカスタマイズ可能な入力モード
 （1+1・1+1+1・2+1・重み付き mixed）を Ctrl+Space で切り替え、混合入力、
 ピイン／ツーピン／五筆／ローマ字、U/V モード、候補ページ送り・選択、個人辞書に
-対応します。対象は niri のみで、X11 と XWayland には対応しません。"
+対応します。対象は niri で、組み込み XIM サーバーにより XWayland アプリに
+対応します。"
 
 # ARM64 is explicitly flagged: nobody has run it on real hardware yet.
 if [ -n "$untested" ]; then
@@ -218,9 +221,9 @@ stage_tree() {
             echo "此 aarch64 打包未经真机测试。"
             echo
         fi
-        echo "Wayland and niri only: no X11, no XWayland, no IBus/Fcitx."
-        echo "Wayland と niri のみ対応: X11 / XWayland / IBus / Fcitx は非対応。"
-        echo "仅支持 Wayland 与 niri：不支持 X11、XWayland、IBus、Fcitx。"
+        echo "Wayland and niri primary; XWayland apps supported via built-in XIM (no IBus/Fcitx)."
+        echo "Wayland と niri が主対象: XWayland アプリは組み込み XIM で対応（IBus / Fcitx は非対応）。"
+        echo "以 Wayland 与 niri 为主：XWayland 应用通过内置 XIM 支持（不集成 IBus、Fcitx）。"
         echo
         echo "Miuni input method / Miuni 输入法 / Miuni 入力メソッド"
         echo

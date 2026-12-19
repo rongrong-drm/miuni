@@ -8,14 +8,30 @@ template $MiuniDictionariesPage : Adw.PreferencesPage {
     title: _("个人词库");
 
     Adw.SwitchRow enabled_row {
+      [prefix]
+      Image {
+        icon-name: "accessories-dictionary-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ActionRow dir_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "folder-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
-        icon-name: "document-open-symbolic";
+        icon-name: "go-next-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_dir_button {
         icon-name: "edit-clear-symbolic";
@@ -26,12 +42,17 @@ template $MiuniDictionariesPage : Adw.PreferencesPage {
     }
 
     Adw.EntryRow default_row {
+      [prefix]
+      Image {
+        icon-name: "text-x-generic-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
   Adw.PreferencesGroup installed_group {
     title: _("已安装词库");
-    description: _("点击一行查看词条。修改文件后，Miuni 会在下一次按键时热重载。");
 
     [header-suffix]
     Box {
@@ -58,7 +79,7 @@ template $MiuniDictionariesPage : Adw.PreferencesPage {
 
     Adw.StatusPage empty_page {
       title: _("还没有个人词库");
-      description: _("用 miuni-dict 创建并导入词库，然后回到这里刷新。");
+      description: _("使用 miuni-dict 导入词库后刷新");
       icon-name: "accessories-dictionary-symbolic";
       visible: false;
     }

@@ -8,8 +8,6 @@ use adw::subclass::prelude::*;
 use gettextrs::gettext;
 use gtk::{gdk, glib};
 
-use miuni_config::Status;
-
 use crate::platform;
 use crate::ui::config_preview::ConfigPreview;
 use crate::ui::controller::{AppContext, SettingsController};
@@ -39,10 +37,6 @@ mod imp {
         #[template_child]
         pub protocol_spinner: TemplateChild<gtk::Spinner>,
         #[template_child]
-        pub row_daemon: TemplateChild<adw::ActionRow>,
-        #[template_child]
-        pub daemon_status: TemplateChild<gtk::Label>,
-        #[template_child]
         pub monitors_row: TemplateChild<adw::ExpanderRow>,
         #[template_child]
         pub row_config_path: TemplateChild<adw::ActionRow>,
@@ -56,8 +50,6 @@ mod imp {
         pub health_status: TemplateChild<gtk::Label>,
         #[template_child]
         pub issues_button: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub row_reserved: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub row_open_config: TemplateChild<adw::ActionRow>,
         #[template_child]
@@ -132,7 +124,7 @@ impl OverviewPage {
             self.imp().power_switch.set_sensitive(false);
             self.imp()
                 .power_switch
-                .set_subtitle(&gettext("Flatpak 沙箱内无法管理宿主机输入法"));
+                .set_subtitle(&gettext("沙箱内不可用"));
         } else {
             self.imp().power_switch.connect_active_notify(glib::clone!(
                 #[weak(rename_to = page)]
@@ -247,12 +239,11 @@ impl OverviewPage {
             info.wayland_display.clone()
         };
         imp.row_session
-            .set_subtitle(&format!("{} · {display}", info.session_type));
+            .set_tooltip_text(Some(&format!("{} · {display}", info.session_type)));
 
         if info.niri {
             set_status(&imp.compositor_status, &gettext("niri"), "status-ok");
-            imp.row_compositor
-                .set_subtitle(&gettext("检测到 NIRI_SOCKET；平铺布局交给 niri"));
+            imp.row_compositor.set_tooltip_text(Some("NIRI_SOCKET"));
         } else {
             set_status(
                 &imp.compositor_status,
@@ -260,7 +251,7 @@ impl OverviewPage {
                 "status-warning",
             );
             imp.row_compositor
-                .set_subtitle(&gettext("未检测到 niri IPC；界面仍保持 Wayland only"));
+                .set_tooltip_text(Some(&gettext("未检测到 NIRI_SOCKET")));
         }
     }
 
@@ -317,18 +308,18 @@ impl OverviewPage {
         imp.protocol_spinner.set_visible(false);
         if let Some(error) = &support.error {
             set_status(&imp.protocol_status, &gettext("探测失败"), "status-error");
-            imp.row_protocol.set_subtitle(error);
+            imp.row_protocol.set_tooltip_text(Some(error));
         } else if support.input_method_v2 {
             set_status(&imp.protocol_status, &gettext("可用"), "status-ok");
-            imp.row_protocol.set_subtitle(&format!(
+            imp.row_protocol.set_tooltip_text(Some(&format!(
                 "input-method-v2 · text-input-v3: {} · layer-shell: {}",
                 yes_no(support.text_input_v3),
                 yes_no(support.layer_shell)
-            ));
+            )));
         } else {
             set_status(&imp.protocol_status, &gettext("缺失"), "status-error");
             imp.row_protocol
-                .set_subtitle(&gettext("合成器未暴露 zwp_input_method_manager_v2"));
+                .set_tooltip_text(Some(&gettext("未检测到 input-method-v2")));
         }
         self.apply_daemon_pid(pid);
     }
@@ -337,11 +328,6 @@ impl OverviewPage {
         let imp = self.imp();
         match pid {
             Some(pid) => {
-                set_status(
-                    &imp.daemon_status,
-                    &format!("{} {pid}", gettext("运行中")),
-                    "status-ok",
-                );
                 imp.power_updating.set(true);
                 imp.power_switch.set_active(true);
                 imp.power_updating.set(false);
@@ -351,7 +337,6 @@ impl OverviewPage {
                 }
             }
             None => {
-                set_status(&imp.daemon_status, &gettext("未运行"), "status-warning");
                 imp.power_updating.set(true);
                 imp.power_switch.set_active(false);
                 imp.power_updating.set(false);
@@ -475,38 +460,23 @@ impl SettingsPage for OverviewPage {
                 .unwrap_or_else(|| gettext("文件尚未创建")),
         );
 
-        let (count, lines) = self.issues_text();
+        let (count, _) = self.issues_text();
         imp.issues_button.set_visible(count > 0);
         if count == 0 {
             set_status(&imp.health_status, &gettext("正常"), "status-ok");
-            imp.row_issues
-                .set_subtitle(&gettext("配置值和触发键均有效"));
         } else {
             set_status(
                 &imp.health_status,
                 &format!("{count} {}", gettext("个问题")),
                 "status-error",
             );
-            imp.row_issues
-                .set_subtitle(lines.first().map(String::as_str).unwrap_or(""));
         }
-
-        let reserved: Vec<&str> = miuni_config::option_specs()
-            .iter()
-            .filter(|spec| spec.status == Status::Reserved)
-            .map(|spec| spec.path)
-            .collect();
-        imp.row_reserved.set_subtitle(&if reserved.is_empty() {
-            gettext("没有预留选项")
-        } else {
-            format!("{}: {}", gettext("预留"), reserved.join(", "))
-        });
     }
 }
 
 fn set_status(label: &gtk::Label, text: &str, class: &str) {
     label.set_text(text);
-    for candidate in ["status-ok", "status-warning", "status-error", "dim-label"] {
+    for candidate in ["status-ok", "status-warning", "status-error"] {
         label.remove_css_class(candidate);
     }
     label.add_css_class(class);

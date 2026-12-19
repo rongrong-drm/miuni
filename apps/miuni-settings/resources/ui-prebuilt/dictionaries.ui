@@ -11,14 +11,36 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="settings_group">
         <property name="title" translatable="yes">个人词库</property>
         <child>
-          <object class="AdwSwitchRow" id="enabled_row"></object>
+          <object class="AdwSwitchRow" id="enabled_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">accessories-dictionary-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
           <object class="AdwActionRow" id="dir_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">folder-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
-                <property name="icon-name">document-open-symbolic</property>
+                <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">
@@ -34,14 +56,23 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           </object>
         </child>
         <child>
-          <object class="AdwEntryRow" id="default_row"></object>
+          <object class="AdwEntryRow" id="default_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">text-x-generic-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
     <child>
       <object class="AdwPreferencesGroup" id="installed_group">
         <property name="title" translatable="yes">已安装词库</property>
-        <property name="description" translatable="yes">点击一行查看词条。修改文件后，Miuni 会在下一次按键时热重载。</property>
         <child type="header-suffix">
           <object class="GtkBox">
             <property name="spacing">6</property>
@@ -75,7 +106,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwStatusPage" id="empty_page">
             <property name="title" translatable="yes">还没有个人词库</property>
-            <property name="description" translatable="yes">用 miuni-dict 创建并导入词库，然后回到这里刷新。</property>
+            <property name="description" translatable="yes">使用 miuni-dict 导入词库后刷新</property>
             <property name="icon-name">accessories-dictionary-symbolic</property>
             <property name="visible">false</property>
           </object>

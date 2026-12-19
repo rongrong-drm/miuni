@@ -6,38 +6,80 @@ translation-domain "miuni-settings";
 template $MiuniLanguagesPage : Adw.PreferencesPage {
   Adw.PreferencesGroup profiles_group {
     title: _("输入模式");
-    description: _("Ctrl+Space 在模式 1 / 2 / 3 之间循环切换。每种模式可选择 1+1、1+1+1、2+1 或 mixed，并自定义语言与权重。");
 
     Adw.ComboRow profile_1_kind {
-      title: _("模式 1 类型");
+      [prefix]
+      Image {
+        icon-name: "view-paged-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.EntryRow profile_1_languages {
-      title: _("模式 1 语言与权重");
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-locale-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.ComboRow profile_2_kind {
-      title: _("模式 2 类型");
+      [prefix]
+      Image {
+        icon-name: "view-paged-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.EntryRow profile_2_languages {
-      title: _("模式 2 语言与权重");
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-locale-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.ComboRow profile_3_kind {
-      title: _("模式 3 类型");
+      [prefix]
+      Image {
+        icon-name: "view-paged-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
     Adw.EntryRow profile_3_languages {
-      title: _("模式 3 语言与权重");
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-locale-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.ComboRow shift_tap_row {
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
   Adw.PreferencesGroup mode_bindings_group {
     title: _("模式切换按键");
-    description: _("格式 trigger=action，例如 ctrl+space=cycle、alt+1=activate:1。");
 
     Adw.ExpanderRow mode_bindings_row {
       title: _("模式切换绑定");
       subtitle: "";
+
+      [prefix]
+      Image {
+        icon-name: "keyboard-brightness-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button add_mode_binding_button {
         icon-name: "list-add-symbolic";
@@ -49,12 +91,19 @@ template $MiuniLanguagesPage : Adw.PreferencesPage {
   }
 
   Adw.PreferencesGroup bindings_group {
-    title: _("模式内部槽位切换按键");
-    description: _("1+1+1 与 2+1 模式内部使用，格式 trigger=action，例如 shift-tap=cycle、alt+1=activate:1。");
+    title: _("槽位切换按键");
 
     Adw.ExpanderRow bindings_row {
       title: _("槽位切换绑定");
       subtitle: "";
+
+      [prefix]
+      Image {
+        icon-name: "view-grid-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Button add_binding_button {
         icon-name: "list-add-symbolic";

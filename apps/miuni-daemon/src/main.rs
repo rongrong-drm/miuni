@@ -30,6 +30,7 @@ use miuni_romaji::{RomajiModule, RomajiStandard};
 use miuni_ui::{ColorScheme, FontRole, PopupPalette, PopupStyle};
 use miuni_variant::Variant;
 use miuni_wubi::{WubiModule, WubiVersionKind};
+use miuni_xim::{BackendEvent, InputStyle, PopupEvent as XimPopupEvent, XimFocus, XimKeyEvent};
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum,
     protocol::{
@@ -40,10 +41,25 @@ use wayland_client::{
 use xkbcommon::xkb;
 
 mod modes;
+mod xwayland;
+
+use xwayland::{XWaylandOptions, XWaylandRuntime};
 
 const PURPOSE_PASSWORD: u32 = 8;
 const PURPOSE_PIN: u32 = 9;
 const HINT_SENSITIVE: u32 = 0x80;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActiveFrontend {
+    Wayland,
+    Xim,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct XimPopupGeometry {
+    scale: f64,
+    preedit_rows: usize,
+}
 
 /// Vertical wheel units that move the candidate selection by one row. One
 /// classic wheel notch reports 15.0; high-resolution touchpads report smaller
@@ -335,66 +351,6 @@ fn load_user_store(config: &Config) -> UserDictStore {
     store
 }
 
-fn add_dictionary_surfaces(
-    set: &mut HashSet<String>,
-    dictionary: &Dictionary,
-    variant: Option<Variant>,
-) {
-    for (_, entries) in dictionary.iter() {
-        for entry in entries {
-            set.insert(entry.surface.clone());
-            if let Some(variant) = variant {
-                set.insert(variant.convert(&entry.surface));
-            }
-        }
-    }
-}
-
-/// Words that came from system-level dictionaries (bundled or imported through
-/// config). Personal dictionaries are deliberately excluded.
-///
-/// Converted spellings are added too, so right-click protection still matches
-/// when Traditional Chinese or kyūjitai output is enabled.
-fn collect_system_surfaces(config: &Config) -> HashSet<String> {
-    let mut set = HashSet::new();
-    let zh_variant = config.zh.traditional.then_some(Variant::TraditionalChinese);
-    let ja_variant = config.ja.kyujitai.then_some(Variant::JapaneseKyujitai);
-    if let Ok(dictionary) = miuni_pinyin::try_builtin_dictionary() {
-        add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
-    }
-
-    if !config.zh.pinyin.dictionary.trim().is_empty() {
-        if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.pinyin.dictionary)) {
-            add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
-        }
-    }
-    if config.zh.wubi.table.trim().is_empty() {
-        if let Ok(dictionary) = miuni_wubi::try_bundled_dictionary() {
-            add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
-        }
-    } else if let Ok(dictionary) = Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
-        add_dictionary_surfaces(&mut set, &dictionary, zh_variant);
-    }
-    if config.ja.dictionary.trim().is_empty() {
-        if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
-            add_dictionary_surfaces(&mut set, &dictionary, ja_variant);
-        }
-    } else {
-        match Dictionary::load(expand_tilde(&config.ja.dictionary)) {
-            Ok(dictionary) => add_dictionary_surfaces(&mut set, &dictionary, ja_variant),
-            Err(_) => {
-                if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
-                    add_dictionary_surfaces(&mut set, &dictionary, ja_variant);
-                }
-            }
-        }
-    }
-    for word in COMMON_WORDS {
-        set.insert((*word).to_owned());
-    }
-    set
-}
-
 #[derive(Clone, Debug)]
 struct WatchedFile {
     path: PathBuf,
@@ -424,6 +380,25 @@ struct State {
     xkb_context: xkb::Context,
     xkb_keymap: Option<xkb::Keymap>,
     xkb_state: Option<xkb::State>,
+    xkb_keymap_generation: u64,
+    xwayland: XWaylandRuntime,
+    xim_focus: Option<XimFocus>,
+    xim_xkb_context: xkb::Context,
+    xim_xkb_state: Option<xkb::State>,
+    xim_xkb_generation: Option<u64>,
+    xim_shift_down: bool,
+    xim_shift_tap: bool,
+    /// X11 core modifier bits we have observed pressed on the XIM path.
+    ///
+    /// XKeyEvent.state from synthetic forwarders (XTest, some remote X11
+    /// bridges) can omit modifiers that are actually held, so we track the
+    /// modifier keys ourselves and merge them with the server-provided state.
+    xim_mod_mask: u16,
+    /// Normalized X11 modifier byte for the key event currently being handled.
+    xim_event_state: u16,
+    xim_pending_event: Option<XimKeyEvent>,
+    xim_pending_leader_event: Option<XimKeyEvent>,
+    xim_popup_geom: Option<XimPopupGeometry>,
 
     config: Config,
     config_path: Option<PathBuf>,
@@ -433,7 +408,6 @@ struct State {
     profile_bindings: SlotBindings,
     watched: Vec<WatchedFile>,
     user_store: UserDictStore,
-    system_surfaces: HashSet<String>,
     context_menu: Option<ContextMenu>,
     pointer: Option<wl_pointer::WlPointer>,
     pointer_on_popup: bool,
@@ -604,11 +578,11 @@ impl State {
             SlotBindings::parse(&config.profiles.bindings).map_err(|error| error.to_string())?;
         let coordinator = coordinator_for_profile(&config, &user_store, 0, 0)?;
         let slots = slots_for_profile(&profiles[0]);
-        let system_surfaces = collect_system_surfaces(&config);
         let mode_bindings = ModeBindings::from_config(&config)?;
         let watched = watched_files(&config, config_path.as_deref(), &user_store);
         let color_scheme = color_scheme_for(&config);
         let style = popup_style(&config, color_scheme);
+        let xwayland_options = XWaylandOptions::from_args(&cli_args, config.debug.verbose)?;
         Ok(Self {
             seat: None,
             compositor: None,
@@ -624,6 +598,19 @@ impl State {
             xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
             xkb_keymap: None,
             xkb_state: None,
+            xkb_keymap_generation: 0,
+            xwayland: XWaylandRuntime::new(&xwayland_options, config.debug.verbose),
+            xim_focus: None,
+            xim_xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+            xim_xkb_state: None,
+            xim_xkb_generation: None,
+            xim_shift_down: false,
+            xim_shift_tap: false,
+            xim_mod_mask: 0,
+            xim_event_state: 0,
+            xim_pending_event: None,
+            xim_pending_leader_event: None,
+            xim_popup_geom: None,
             config: config.clone(),
             config_path,
             cli_args,
@@ -632,7 +619,6 @@ impl State {
             profile_bindings,
             watched,
             user_store,
-            system_surfaces,
             context_menu: None,
             pointer: None,
             pointer_on_popup: false,
@@ -735,7 +721,6 @@ impl State {
             SlotBindings::parse(&config.slots.bindings).map_err(|error| error.to_string())?;
         let mode_bindings = ModeBindings::from_config(&config)?;
         let user_store = load_user_store(&config);
-        let system_surfaces = collect_system_surfaces(&config);
         let profile_active = previous_profile;
         let internal_active = if profiles[profile_active].kind == previous_kind {
             previous_internal
@@ -745,7 +730,7 @@ impl State {
         let coordinator =
             coordinator_for_profile(&config, &user_store, profile_active, internal_active)?;
 
-        if self.active {
+        if self.input_active() {
             if let Some(text) = self.coordinator.commit_pending() {
                 self.commit_text(text);
             }
@@ -769,7 +754,6 @@ impl State {
         self.bindings = bindings;
         self.mode_bindings = mode_bindings;
         self.user_store = user_store;
-        self.system_surfaces = system_surfaces;
         self.context_menu = None;
         self.exit_mode();
         self.shift_tap_mode = config.slots.shift_tap;
@@ -781,13 +765,14 @@ impl State {
             Some(&expanded_path(&config.candidates.japanese_font)),
         );
         self.verbose = config.debug.verbose;
+        self.xwayland.set_verbose(self.verbose);
         self.demo_pending = false;
         self.pending_leader = None;
         self.repeat.cancel();
         self.watched = watched_files(&config, self.config_path.as_deref(), &self.user_store);
         self.config = config;
         self.destroy_popup();
-        if self.active {
+        if self.input_active() {
             self.update_preedit();
         }
         println!(
@@ -828,8 +813,83 @@ impl State {
         self.mode_selected = 0;
     }
 
-    fn enter_mode(&mut self, mode: InputMode, qh: &QueueHandle<Self>) {
+    /// Which input frontend currently owns key focus.
+    ///
+    /// Native Wayland text input and XIM are mutually exclusive in normal
+    /// use; Wayland wins during the short overlap while a compositor
+    /// deactivation is still in flight.
+    fn active_frontend(&self) -> Option<ActiveFrontend> {
         if self.active {
+            Some(ActiveFrontend::Wayland)
+        } else if self.xim_focus.is_some() {
+            Some(ActiveFrontend::Xim)
+        } else {
+            None
+        }
+    }
+
+    fn input_active(&self) -> bool {
+        self.active_frontend().is_some()
+    }
+
+    fn effective_xkb_state(&self) -> Option<&xkb::State> {
+        match self.active_frontend() {
+            Some(ActiveFrontend::Xim) => self.xim_xkb_state.as_ref(),
+            _ => self.xkb_state.as_ref(),
+        }
+    }
+
+    /// Build an XKB state for XIM key translation.  It reuses the keymap
+    /// delivered by the compositor's keyboard grab when available so X11
+    /// clients see the same layout; before the first Wayland grab (or on a
+    /// pure-XWayland focus) it falls back to xkbcommon's default RMLVO.
+    fn ensure_xim_xkb_state(&mut self) {
+        if self.xim_xkb_state.is_some()
+            && self.xim_xkb_generation == Some(self.xkb_keymap_generation)
+        {
+            return;
+        }
+        let state = if let Some(keymap) = &self.xkb_keymap {
+            Some(xkb::State::new(keymap))
+        } else {
+            let empty = "";
+            xkb::Keymap::new_from_names(
+                &self.xim_xkb_context,
+                empty,
+                empty,
+                empty,
+                empty,
+                None,
+                xkb::KEYMAP_COMPILE_NO_FLAGS,
+            )
+            .map(|keymap| xkb::State::new(&keymap))
+        };
+        if state.is_some() {
+            self.xim_xkb_state = state;
+            self.xim_xkb_generation = Some(self.xkb_keymap_generation);
+        }
+    }
+
+    /// Cancel transient input state shared by both frontends.
+    fn reset_input_session_state(&mut self) {
+        self.exit_mode();
+        self.context_menu = None;
+        self.coordinator.clear();
+        self.pending_leader = None;
+        self.xim_pending_leader_event = None;
+        self.xim_pending_event = None;
+        self.xim_shift_down = false;
+        self.xim_shift_tap = false;
+        self.xim_mod_mask = 0;
+        self.xim_event_state = 0;
+        self.apply_xim_key_state(0);
+        self.repeat.cancel();
+        self.suppressed_release.clear();
+        self.xim_popup_geom = None;
+    }
+
+    fn enter_mode(&mut self, mode: InputMode, qh: &QueueHandle<Self>) {
+        if self.input_active() {
             if let Some(text) = self.coordinator.commit_pending() {
                 self.commit_text(text);
             }
@@ -1017,7 +1077,10 @@ impl State {
         if self.input_mode != InputMode::Normal {
             return self.mode_candidates[start..end].to_vec();
         }
-        self.coordinator.candidate_surfaces()[start..end].to_vec()
+        self.coordinator.candidates()[start..end]
+            .iter()
+            .map(DecodedPath::surface)
+            .collect()
     }
 
     fn display_selected(&self) -> usize {
@@ -1040,8 +1103,12 @@ impl State {
     /// decoded path, so a Chinese 直 and a Japanese 直 use different faces even
     /// though they are the same Unicode code point.
     fn display_font_roles(&self) -> Vec<FontRole> {
-        if self.context_menu.is_some() || self.input_mode != InputMode::Normal {
-            return vec![FontRole::Chinese; self.display_candidates().len()];
+        if self.context_menu.is_some() {
+            return vec![FontRole::Chinese; 2];
+        }
+        if self.input_mode != InputMode::Normal {
+            let (start, end) = self.display_page_bounds();
+            return vec![FontRole::Chinese; end.saturating_sub(start)];
         }
         let (start, end) = self.display_page_bounds();
         self.coordinator.candidates()[start..end]
@@ -1083,8 +1150,12 @@ impl State {
         if self.input_mode != InputMode::Normal || !self.config.user_dict.enabled {
             return;
         }
-        let candidates = self.coordinator.candidate_surfaces();
-        let Some(candidate) = candidates.get(index).cloned() else {
+        let Some(candidate) = self
+            .coordinator
+            .candidates()
+            .get(index)
+            .map(DecodedPath::surface)
+        else {
             return;
         };
         if !self.coordinator.select(index) {
@@ -1177,7 +1248,7 @@ impl State {
             println!("personal dictionaries are disabled");
             return;
         }
-        if self.system_surfaces.contains(candidate) {
+        if self.is_system_surface(candidate) {
             println!("「{candidate}」属于系统词库，不能删除或置顶");
             return;
         }
@@ -1210,6 +1281,81 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Whether `candidate` belongs to a system dictionary (bundled or imported
+    /// through config), including variant-converted spellings.
+    ///
+    /// This runs only when the user explicitly deletes or promotes a candidate,
+    /// so dictionaries that are not otherwise enabled are loaded lazily here
+    /// instead of being eagerly expanded into a multi-hundred-megabyte set at
+    /// startup.
+    fn is_system_surface(&self, candidate: &str) -> bool {
+        fn contains(dictionary: &Dictionary, variant: Option<Variant>, candidate: &str) -> bool {
+            if dictionary.exact_surface(candidate) {
+                return true;
+            }
+            let Some(variant) = variant else {
+                return false;
+            };
+            dictionary.iter().any(|(_, entries)| {
+                entries
+                    .into_iter()
+                    .any(|entry| variant.convert(entry.surface) == candidate)
+            })
+        }
+
+        if COMMON_WORDS.contains(&candidate) {
+            return true;
+        }
+        let zh_variant = self
+            .config
+            .zh
+            .traditional
+            .then_some(Variant::TraditionalChinese);
+        let ja_variant = self.config.ja.kyujitai.then_some(Variant::JapaneseKyujitai);
+
+        if miuni_pinyin::try_builtin_dictionary()
+            .is_ok_and(|dictionary| contains(&dictionary, zh_variant, candidate))
+        {
+            return true;
+        }
+        if !self.config.zh.pinyin.dictionary.trim().is_empty() {
+            if let Ok(dictionary) =
+                Dictionary::load(expand_tilde(&self.config.zh.pinyin.dictionary))
+            {
+                if contains(&dictionary, zh_variant, candidate) {
+                    return true;
+                }
+            }
+        }
+        if self.config.zh.wubi.table.trim().is_empty() {
+            if let Ok(dictionary) = miuni_wubi::try_bundled_dictionary() {
+                if contains(&dictionary, zh_variant, candidate) {
+                    return true;
+                }
+            }
+        } else if let Ok(dictionary) = Dictionary::load(expand_tilde(&self.config.zh.wubi.table)) {
+            if contains(&dictionary, zh_variant, candidate) {
+                return true;
+            }
+        }
+        if self.config.ja.dictionary.trim().is_empty() {
+            if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
+                if contains(&dictionary, ja_variant, candidate) {
+                    return true;
+                }
+            }
+        } else if let Ok(dictionary) = Dictionary::load(expand_tilde(&self.config.ja.dictionary)) {
+            if contains(&dictionary, ja_variant, candidate) {
+                return true;
+            }
+        } else if let Ok(dictionary) = miuni_romaji::try_bundled_dictionary() {
+            if contains(&dictionary, ja_variant, candidate) {
+                return true;
+            }
+        }
+        false
     }
 
     fn candidate_code(&self) -> Option<String> {
@@ -1462,18 +1608,50 @@ impl State {
             .expect("input method initialized")
     }
 
-    fn forward_key(&self, time: u32, key: u32, state: u32) {
+    fn forward_key(&mut self, time: u32, key: u32, state: u32) {
+        if self.active_frontend() == Some(ActiveFrontend::Xim) {
+            if let Some(event) = self.xim_pending_event.take() {
+                self.xim_forward_event(&event);
+            }
+            return;
+        }
         if let Some(virtual_keyboard) = &self.virtual_keyboard {
             virtual_keyboard.key(time, key, state);
         }
     }
 
-    fn update_preedit(&self) {
-        let text = match self.input_mode {
+    fn current_preedit_text(&self) -> String {
+        match self.input_mode {
             InputMode::Normal => self.coordinator.buffer().to_owned(),
             InputMode::U => format!("U+{}", self.mode_buffer),
             InputMode::V => format!("V{}", self.mode_buffer),
-        };
+        }
+    }
+
+    fn xim_forward_event(&mut self, event: &XimKeyEvent) {
+        if let Some(backend) = self.xwayland.backend_mut() {
+            if let Err(error) = backend.forward_key(event.focus, event) {
+                if self.verbose {
+                    eprintln!("xwayland: cannot forward key: {error}");
+                }
+            }
+        }
+    }
+
+    fn update_preedit(&mut self) {
+        let text = self.current_preedit_text();
+        if self.active_frontend() == Some(ActiveFrontend::Xim) {
+            if let Some(focus) = self.xim_focus {
+                if let Some(backend) = self.xwayland.backend_mut() {
+                    if let Err(error) = backend.set_preedit(focus, &text) {
+                        if self.verbose {
+                            eprintln!("xwayland: cannot update preedit: {error}");
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let cursor = text.len() as i32;
         self.input_method().set_preedit_string(text, cursor, cursor);
         self.input_method().commit(self.serial);
@@ -1492,6 +1670,20 @@ impl State {
     fn commit_text(&mut self, text: String) {
         if self.verbose {
             eprintln!("commit: {text:?}");
+        }
+        if self.active_frontend() == Some(ActiveFrontend::Xim) {
+            if let Some(focus) = self.xim_focus {
+                if let Some(backend) = self.xwayland.backend_mut() {
+                    if let Err(error) = backend.commit(focus, &text) {
+                        eprintln!("xwayland: commit failed: {error}");
+                    }
+                }
+            }
+            self.exit_mode();
+            self.context_menu = None;
+            self.coordinator.clear();
+            self.destroy_popup();
+            return;
         }
         self.input_method().commit_string(text);
         self.input_method().set_preedit_string(String::new(), 0, 0);
@@ -1523,6 +1715,10 @@ impl State {
     }
 
     fn update_popup(&mut self, qh: &QueueHandle<Self>) {
+        if self.active_frontend() == Some(ActiveFrontend::Xim) {
+            self.update_xim_popup(qh);
+            return;
+        }
         let candidates = self.display_candidates();
         let selected = self.display_selected();
         if !self.active || self.is_sensitive() || candidates.is_empty() {
@@ -1584,6 +1780,153 @@ impl State {
         popup.buffer = new_buffer;
     }
 
+    /// Render and place the candidate window for the XIM frontend.
+    ///
+    /// Rendering uses the same Material 3 renderer and bundled fonts as the
+    /// Wayland popup.  For input styles where the client does not draw preedit
+    /// itself (Position/Nothing) the composition string is shown as an extra
+    /// unnumbered row at the top of the same window.
+    fn update_xim_popup(&mut self, _qh: &QueueHandle<Self>) {
+        let Some(focus) = self.xim_focus else {
+            self.destroy_popup();
+            return;
+        };
+        let candidates = self.display_candidates();
+        if candidates.is_empty() {
+            self.destroy_popup();
+            return;
+        }
+        let selected = self.display_selected();
+        let roles = self.display_font_roles();
+        let preedit_text = self.current_preedit_text();
+        let show_preedit = self.context_menu.is_none()
+            && !preedit_text.is_empty()
+            && !focus.input_style.contains(InputStyle::PREEDIT_CALLBACKS)
+            && !focus.input_style.contains(InputStyle::PREEDIT_NONE);
+        let preedit = show_preedit.then_some(preedit_text.as_str());
+        let preedit_rows = usize::from(show_preedit);
+
+        let (scale, screen) = match self.xwayland.backend() {
+            Some(backend) => (
+                backend
+                    .scale_hint()
+                    .unwrap_or(self.max_output_scale() as f64)
+                    .clamp(1.0, 4.0),
+                backend.screen_size(),
+            ),
+            None => {
+                self.destroy_popup();
+                return;
+            }
+        };
+        let style = self.popup_style.scaled_by(scale);
+        let rendered = miuni_ui::render_candidates_with_font_set_preedit(
+            preedit,
+            &candidates,
+            &roles,
+            selected,
+            &style,
+            &self.fonts,
+        )
+        .or_else(|| {
+            miuni_ui::render_candidates_styled_with_preedit(preedit, &candidates, selected, &style)
+        });
+        let Some(rendered) = rendered else {
+            self.destroy_popup();
+            return;
+        };
+
+        let width_px = rendered.width.max(1);
+        let height_px = rendered.height.max(1);
+        let width = width_px.min(u16::MAX as i32) as u16;
+        let height = height_px.min(u16::MAX as i32) as u16;
+        let (screen_w, screen_h) = (screen.0 as i32, screen.1 as i32);
+        let line_height_px = (self.popup_style.line_height as f64 * scale).round() as i32;
+        let background_rgb = self.popup_style.background & 0x00ff_ffff;
+        let Some(backend) = self.xwayland.backend_mut() else {
+            self.destroy_popup();
+            return;
+        };
+        let anchor = backend.cursor_anchor(focus);
+        let spot = anchor.as_ref().and_then(|anchor| anchor.spot);
+        let window_rect = anchor.as_ref().and_then(|anchor| anchor.window_rect);
+        let (mut x, mut y) = if let Some((sx, sy)) = spot {
+            (sx, sy + line_height_px)
+        } else if let Some((wx, wy, _ww, wh)) = window_rect {
+            (wx + 4, wy + wh as i32 + 4)
+        } else {
+            (0, 0)
+        };
+        x = x.clamp(0, (screen_w - width_px).max(0));
+        if y + height_px > screen_h {
+            y = match spot {
+                Some((_, sy)) => {
+                    let above = sy - height_px - 4;
+                    if above >= 0 {
+                        above
+                    } else {
+                        (screen_h - height_px).max(0)
+                    }
+                }
+                None => (screen_h - height_px).max(0),
+            };
+        }
+        y = y.clamp(0, (screen_h - height_px).max(0));
+
+        if let Err(error) = backend.show_popup(x, y, width, height, rendered.pixels, background_rgb)
+        {
+            eprintln!("xwayland: cannot show candidate window: {error}");
+            self.xim_popup_geom = None;
+            return;
+        }
+        self.xim_popup_geom = Some(XimPopupGeometry {
+            scale,
+            preedit_rows,
+        });
+    }
+
+    /// Convert popup-local X11 pointer coordinates to the logical candidate
+    /// row coordinates used by the shared pointer handlers.
+    fn xim_pointer_position(&self, x: i16, y: i16) -> Option<(f64, f64)> {
+        let geometry = self.xim_popup_geom?;
+        Some((
+            x as f64 / geometry.scale,
+            y as f64 / geometry.scale
+                - geometry.preedit_rows as f64 * self.popup_style.line_height as f64,
+        ))
+    }
+
+    fn handle_xim_popup_event(&mut self, event: XimPopupEvent, qh: &QueueHandle<Self>) {
+        match event {
+            XimPopupEvent::Motion { x, y } => {
+                if self.context_menu.is_some() {
+                    if let Some(position) = self.xim_pointer_position(x, y) {
+                        self.pointer_position = position;
+                        self.handle_pointer_motion(qh);
+                    }
+                }
+            }
+            XimPopupEvent::ButtonPress { button, x, y } => {
+                let Some((lx, ly)) = self.xim_pointer_position(x, y) else {
+                    return;
+                };
+                self.pointer_position = (lx, ly);
+                match button {
+                    1 => self.handle_pointer_button(0x110, qh),
+                    3 => self.handle_pointer_button(0x111, qh),
+                    4 if self.scroll_selection(-1) => self.update_popup(qh),
+                    5 if self.scroll_selection(1) => self.update_popup(qh),
+                    _ => {}
+                }
+            }
+            XimPopupEvent::Dismissed => {
+                if self.active_frontend() == Some(ActiveFrontend::Xim) {
+                    self.clear_composition(true);
+                }
+            }
+        }
+    }
+
     fn create_buffer(
         &self,
         rendered: &miuni_ui::RenderedPopup,
@@ -1610,6 +1953,10 @@ impl State {
 
     fn destroy_popup(&mut self) {
         self.pointer_on_popup = false;
+        self.xim_popup_geom = None;
+        if let Some(backend) = self.xwayland.backend_mut() {
+            backend.hide_popup();
+        }
         if let Some(popup) = self.popup.take() {
             popup.popup.destroy();
             popup.surface.destroy();
@@ -1617,8 +1964,7 @@ impl State {
     }
 
     fn modifier_is_active(&self, name: &str) -> bool {
-        self.xkb_state
-            .as_ref()
+        self.effective_xkb_state()
             .is_some_and(|state| state.mod_name_is_active(name, xkb::STATE_MODS_EFFECTIVE))
     }
 
@@ -1641,8 +1987,7 @@ impl State {
     }
 
     fn current_keysym(&self, key: u32) -> Option<u32> {
-        self.xkb_state
-            .as_ref()
+        self.effective_xkb_state()
             .map(|state| state.key_get_one_sym(xkb_keycode(key)).raw())
     }
 
@@ -1754,7 +2099,7 @@ impl State {
             let _ = self.slots.activate(slot_index);
             self.coordinator.set_assembly(assembly);
             self.coordinator.clear();
-            if self.active {
+            if self.input_active() {
                 self.update_preedit();
             }
             self.destroy_popup();
@@ -1789,7 +2134,7 @@ impl State {
         self.slots = next_slots;
         self.coordinator.set_assembly(assembly);
         self.coordinator.clear();
-        if self.active {
+        if self.input_active() {
             self.update_preedit();
         }
         self.destroy_popup();
@@ -1830,7 +2175,7 @@ impl State {
         self.pair_active = 0;
         self.coordinator.set_assembly(assembly);
         self.coordinator.clear();
-        if self.active {
+        if self.input_active() {
             self.update_preedit();
         }
         self.destroy_popup();
@@ -1860,7 +2205,7 @@ impl State {
     }
 
     fn should_defer_leader(&self, keysym: u32, modifiers: Modifiers) -> bool {
-        if !self.active
+        if !self.input_active()
             || self.is_sensitive()
             || self.context_menu.is_some()
             || self.input_mode != InputMode::Normal
@@ -1889,7 +2234,13 @@ impl State {
             || (self.has_internal_switching() && self.bindings.uses_leader(keysym, modifiers))
     }
 
-    fn process_non_shift_key_press(&mut self, time: u32, key: u32, qh: &QueueHandle<Self>) {
+    fn process_non_shift_key_press(
+        &mut self,
+        time: u32,
+        key: u32,
+        qh: &QueueHandle<Self>,
+        track_repeat: bool,
+    ) {
         let keysym = self.current_keysym(key);
         let modifiers = self.current_modifiers();
         let before_mode = self.input_mode;
@@ -1933,13 +2284,17 @@ impl State {
                 wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
             );
         }
-        if chord.is_some()
-            || self.input_mode != before_mode
-            || (!before_menu && self.context_menu.is_some())
-        {
-            self.repeat.cancel();
-        } else if !keysym.is_some_and(is_modifier_keysym) {
-            self.repeat.press(time, key, Instant::now());
+        if track_repeat {
+            if chord.is_some()
+                || self.input_mode != before_mode
+                || (!before_menu && self.context_menu.is_some())
+            {
+                self.repeat.cancel();
+            } else if !keysym.is_some_and(|keysym| {
+                is_modifier_keysym(keysym) || is_hardware_function_keysym(keysym)
+            }) {
+                self.repeat.press(time, key, Instant::now());
+            }
         }
     }
 
@@ -1965,7 +2320,7 @@ impl State {
             self.repeat.cancel();
             return;
         };
-        if is_modifier_keysym(keysym) {
+        if is_modifier_keysym(keysym) || is_hardware_function_keysym(keysym) {
             return;
         }
         let modifiers = self.current_modifiers();
@@ -2009,15 +2364,14 @@ impl State {
 
     /// Returns true when the key press was consumed by the input method.
     fn handle_key_press(&mut self, _time: u32, key: u32, qh: &QueueHandle<Self>) -> bool {
-        if !self.active || self.is_sensitive() {
+        if !self.input_active() || self.is_sensitive() {
             return false;
         }
         self.maybe_reload();
 
-        let Some(xkb_state) = &self.xkb_state else {
+        let Some(keysym) = self.current_keysym(key) else {
             return false;
         };
-        let keysym = xkb_state.key_get_one_sym(xkb_keycode(key)).raw();
         if self.verbose {
             eprintln!(
                 "key: {key}, keysym: {}",
@@ -2028,6 +2382,12 @@ impl State {
         let modifiers = self.current_modifiers();
         if self.context_menu.is_some() && self.handle_context_menu_key(keysym, modifiers, qh) {
             return true;
+        }
+        // Hardware function/media keys (F-row, XF86 brightness/volume/etc.)
+        // are not text input. Never let composition, U/V modes or candidate
+        // selection consume or disturb them; forward them unchanged.
+        if is_hardware_function_keysym(keysym) {
+            return false;
         }
         if self.input_mode == InputMode::Normal
             && !self.coordinator.is_empty()
@@ -2179,6 +2539,254 @@ impl State {
                 false
             }
         }
+    }
+
+    fn start_xwayland(&mut self) {
+        self.xwayland.ensure_connected();
+        if let Some(backend) = self.xwayland.backend_mut() {
+            let _ = backend.flush();
+        }
+    }
+
+    /// Drain X11/XIM work without blocking.  Called every iteration of the
+    /// main loop before `poll()`; when `x11_ready` is false the X11 socket was
+    /// not reported readable, so no X11 read syscall is issued at all.  Native
+    /// Wayland input therefore pays no per-key cost, and a pure Wayland
+    /// session (no `DISPLAY`) keeps the single-fd poll fast path.
+    fn process_xwayland(&mut self, qh: &QueueHandle<Self>, x11_ready: bool) {
+        self.xwayland.ensure_connected();
+        if x11_ready {
+            let events = self.xwayland.poll_events();
+            for event in events {
+                match event {
+                    BackendEvent::FocusIn(focus) => self.handle_xim_focus_in(focus, qh),
+                    BackendEvent::FocusOut(focus) => self.handle_xim_focus_out(focus),
+                    BackendEvent::Reset(focus) => self.handle_xim_reset(focus),
+                    BackendEvent::SelectionLost => self.xwayland.selection_lost(),
+                    BackendEvent::Popup(event) => self.handle_xim_popup_event(event, qh),
+                }
+            }
+        }
+        if self.xwayland.backend().is_none() {
+            if let Some(focus) = self.xim_focus {
+                self.handle_xim_focus_out(focus);
+            }
+        }
+        while self.active_frontend() != Some(ActiveFrontend::Wayland) {
+            let Some(key) = self.xwayland.next_key_event() else {
+                break;
+            };
+            self.process_xim_key(key, qh);
+            self.xwayland.key_handled(&key);
+            self.xwayland.flush();
+        }
+        self.xwayland.flush();
+    }
+
+    fn handle_xim_focus_in(&mut self, focus: XimFocus, _qh: &QueueHandle<Self>) {
+        let previous = self.xim_focus;
+        self.xim_focus = Some(focus);
+        if self.active {
+            // Native Wayland text input still owns the composition; its
+            // Deactivate handler clears shared state before XIM takes over.
+            return;
+        }
+        if previous != Some(focus) {
+            self.reset_input_session_state();
+            if let Some(backend) = self.xwayland.backend_mut() {
+                backend.hide_popup();
+            }
+            self.xim_popup_geom = None;
+            self.refresh_popup_theme();
+            self.ensure_xim_xkb_state();
+        }
+        self.maybe_reload();
+    }
+
+    fn handle_xim_focus_out(&mut self, focus: XimFocus) {
+        if self.xim_focus != Some(focus) {
+            return;
+        }
+        self.xim_focus = None;
+        if self.active {
+            return;
+        }
+        if let Some(backend) = self.xwayland.backend_mut() {
+            let _ = backend.set_preedit(focus, "");
+            backend.hide_popup();
+        }
+        self.reset_input_session_state();
+        self.destroy_popup();
+    }
+
+    fn handle_xim_reset(&mut self, focus: XimFocus) {
+        if self.active || self.xim_focus != Some(focus) {
+            return;
+        }
+        self.reset_input_session_state();
+        self.destroy_popup();
+    }
+
+    /// Feed the current normalized X11 modifier byte to xkbcommon.
+    ///
+    /// Depressed modifiers drive shift/ctrl/alt/logo lookups while lock bits
+    /// (Caps Lock, Num Lock) stay in the locked slot so they keep their toggle
+    /// semantics.
+    fn apply_xim_key_state(&mut self, state_byte: u16) {
+        if let Some(state) = &mut self.xim_xkb_state {
+            let depressed = u32::from(state_byte & XIM_TRACKED_MOD_MASK);
+            let locked = u32::from(state_byte & XIM_LOCKED_MOD_MASK);
+            state.update_mask(depressed, 0, locked, 0, 0, 0);
+        }
+    }
+
+    fn process_xim_key(&mut self, mut key: XimKeyEvent, qh: &QueueHandle<Self>) {
+        let release = key.response_type & 0x7f == 3;
+        let evdev = key.detail.saturating_sub(EVDEV_TO_XKB as u8);
+        self.ensure_xim_xkb_state();
+        // Merge the server-provided modifier mask with the modifiers we have
+        // observed pressed ourselves.  X11's state field is authoritative for
+        // real hardware, while synthetic forwarders (XTest and some remote
+        // bridges) can omit held modifiers; tracking key presses covers those
+        // without relying on timers or extra X11 round-trips.
+        let server_state = key.state & 0xff;
+        let effective = self.xim_mod_mask
+            | (server_state
+                & (XIM_TRACKED_MOD_MASK | XIM_LOCKED_MOD_MASK | XIM_PRESERVED_MOD_MASK));
+        self.xim_event_state = effective;
+        self.apply_xim_key_state(effective);
+        // Pass the corrected mask back with forwarded events so the client
+        // sees consistent modifiers even when its forwarder omitted them.
+        key.state = (key.state & !0xff) | effective;
+        let keysym = self.current_keysym(evdev as u32);
+        let modifier_bit = keysym.and_then(modifier_mask_for_keysym);
+        self.process_xim_key_event(key, qh, evdev, release);
+        if let Some(bit) = modifier_bit {
+            if release {
+                self.xim_mod_mask &= !bit;
+                self.xim_event_state &= !bit;
+            } else {
+                self.xim_mod_mask |= bit;
+                self.xim_event_state |= bit;
+            }
+            self.apply_xim_key_state(self.xim_event_state);
+        }
+    }
+
+    fn process_xim_key_event(
+        &mut self,
+        key: XimKeyEvent,
+        qh: &QueueHandle<Self>,
+        evdev: u8,
+        release: bool,
+    ) {
+        if release {
+            // A deferred leader key released on its own: replay its press
+            // before passing the release through.
+            if self
+                .pending_leader
+                .as_ref()
+                .is_some_and(|leader| leader.key == evdev as u32)
+            {
+                self.pending_leader = None;
+                if let Some(leader_event) = self.xim_pending_leader_event.take() {
+                    self.process_xim_press_event(leader_event, qh);
+                }
+                self.repeat.cancel();
+            }
+            let keysym = self.current_keysym(evdev as u32);
+            if keysym.is_some_and(is_shift_keysym) {
+                // Shift is always forwarded immediately on the XIM path; a
+                // lone tap still switches the active slot on release.
+                let alone = self.current_modifiers() == Modifiers::SHIFT;
+                let shift_tap = self.xim_shift_down && self.xim_shift_tap && alone;
+                self.xim_shift_down = false;
+                self.xim_shift_tap = false;
+                self.xim_forward_event(&key);
+                if shift_tap
+                    && self.has_internal_switching()
+                    && self.input_mode == InputMode::Normal
+                {
+                    if let Some(action) = self
+                        .bindings
+                        .resolve(&SlotTrigger::ModifierTap(Modifier::Shift))
+                    {
+                        self.apply_slot_action(action);
+                    }
+                }
+                return;
+            }
+            if self.suppressed_release.remove(&(evdev as u32)) {
+                return;
+            }
+            self.xim_forward_event(&key);
+            return;
+        }
+
+        if self.pending_leader.is_some() {
+            let leader = self.pending_leader.take().expect("checked above");
+            let keysym = self.current_keysym(evdev as u32);
+            let modifiers = self.current_modifiers();
+            let resolution = keysym
+                .and_then(|keysym| self.resolve_leader_trigger(leader.keysym, keysym, modifiers));
+            if let Some(resolution) = resolution {
+                self.suppressed_release.insert(leader.key);
+                self.suppressed_release.insert(evdev as u32);
+                self.repeat.cancel();
+                self.xim_pending_leader_event = None;
+                match resolution {
+                    LeaderTrigger::Mode(mode) => self.enter_mode(mode, qh),
+                    LeaderTrigger::Profile(action) => self.apply_profile_action(action),
+                    LeaderTrigger::Slot(action) => self.apply_slot_action(action),
+                }
+                return;
+            }
+            if let Some(leader_event) = self.xim_pending_leader_event.take() {
+                self.process_xim_press_event(leader_event, qh);
+            }
+        }
+
+        let keysym = self.current_keysym(evdev as u32);
+        if keysym.is_some_and(is_shift_keysym) {
+            self.xim_shift_down = true;
+            self.xim_shift_tap = self.current_modifiers().is_empty();
+            self.xim_forward_event(&key);
+            return;
+        }
+        if self.xim_shift_down {
+            self.xim_shift_tap = false;
+        }
+        if keysym
+            .is_some_and(|keysym| is_modifier_keysym(keysym) || is_hardware_function_keysym(keysym))
+        {
+            self.xim_forward_event(&key);
+            return;
+        }
+        if let Some(keysym) = keysym {
+            if self.should_defer_leader(keysym, self.current_modifiers()) {
+                self.pending_leader = Some(PendingLeader {
+                    key: evdev as u32,
+                    time: key.time,
+                    keysym,
+                });
+                self.xim_pending_leader_event = Some(key);
+                return;
+            }
+        }
+        self.process_xim_press_event(key, qh);
+    }
+
+    fn process_xim_press_event(&mut self, key: XimKeyEvent, qh: &QueueHandle<Self>) {
+        self.ensure_xim_xkb_state();
+        let saved_state = self.xim_event_state;
+        self.xim_event_state = key.state & 0xff;
+        self.apply_xim_key_state(self.xim_event_state);
+        let evdev = key.detail.saturating_sub(EVDEV_TO_XKB as u8) as u32;
+        let previous = self.xim_pending_event.replace(key);
+        self.process_non_shift_key_press(key.time, evdev, qh, false);
+        self.xim_pending_event = previous;
+        self.xim_event_state = saved_state;
+        self.apply_xim_key_state(self.xim_event_state);
     }
 }
 
@@ -2380,6 +2988,20 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
         match event {
             zwp_input_method_v2::Event::Activate => {
                 state.active = true;
+                if let Some(focus) = state.xim_focus.take() {
+                    if let Some(backend) = state.xwayland.backend_mut() {
+                        let _ = backend.set_preedit(focus, "");
+                        backend.hide_popup();
+                        backend.clear_pending_events();
+                    }
+                }
+                state.xim_popup_geom = None;
+                state.xim_pending_event = None;
+                state.xim_pending_leader_event = None;
+                state.xim_shift_down = false;
+                state.xim_shift_tap = false;
+                state.xim_mod_mask = 0;
+                state.xim_event_state = 0;
                 state.exit_mode();
                 state.context_menu = None;
                 state.maybe_reload();
@@ -2403,6 +3025,8 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
             }
             zwp_input_method_v2::Event::Deactivate => {
                 state.active = false;
+                state.content_hint = 0;
+                state.content_purpose = 0;
                 state.exit_mode();
                 state.context_menu = None;
                 state.coordinator.clear();
@@ -2413,6 +3037,13 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 state.repeat.cancel();
                 state.shift_down = false;
                 state.shift_tap = false;
+                state.xim_pending_event = None;
+                state.xim_pending_leader_event = None;
+                state.xim_shift_down = false;
+                state.xim_shift_tap = false;
+                state.xim_mod_mask = 0;
+                state.xim_event_state = 0;
+                state.xim_popup_geom = None;
                 state.destroy_popup();
                 if let Some(grab) = state.keyboard_grab.take() {
                     grab.release();
@@ -2508,6 +3139,7 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                     .collect();
                 state.xkb_state = Some(xkb::State::new(&keymap));
                 state.xkb_keymap = Some(keymap);
+                state.xkb_keymap_generation = state.xkb_keymap_generation.wrapping_add(1);
 
                 if let Some(virtual_keyboard) = &state.virtual_keyboard {
                     let mut temp = tempfile::tempfile().expect("create keymap tempfile");
@@ -2530,7 +3162,10 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                         let hold_shift = shift && state.shift_tap_mode == ShiftTapMode::Swallow;
                         if shift {
                             state.shift_down = true;
-                            state.shift_tap = true;
+                            // A tap means Shift was pressed on its own. If another
+                            // modifier is already held, this is a shortcut chord
+                            // (for example Mod+Shift+wheel or a keyboard macro).
+                            state.shift_tap = state.current_modifiers().is_empty();
                             if hold_shift {
                                 state.pending_shift = Some(PendingShift { time, key });
                             } else {
@@ -2549,7 +3184,8 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                             state.flush_pending_shift();
 
                             let is_modifier = keysym.is_some_and(is_modifier_keysym);
-                            if !is_modifier {
+                            let is_function = keysym.is_some_and(is_hardware_function_keysym);
+                            if !is_modifier && !is_function {
                                 if let Some(leader) = state.pending_leader.take() {
                                     let modifiers = state.current_modifiers();
                                     let resolution = keysym.and_then(|keysym| {
@@ -2584,7 +3220,12 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                                     }
                                     // The leader was not followed by a matching key;
                                     // replay its normal press before this key.
-                                    state.process_non_shift_key_press(leader.time, leader.key, qh);
+                                    state.process_non_shift_key_press(
+                                        leader.time,
+                                        leader.key,
+                                        qh,
+                                        true,
+                                    );
                                     state.repeat.cancel();
                                 }
 
@@ -2605,7 +3246,7 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                                 }
                             }
 
-                            state.process_non_shift_key_press(time, key, qh);
+                            state.process_non_shift_key_press(time, key, qh, true);
                         }
                         if let Some(xkb_state) = &mut state.xkb_state {
                             xkb_state.update_key(xkb_keycode(key), xkb::KeyDirection::Down);
@@ -2619,7 +3260,7 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                         {
                             let leader = state.pending_leader.take().expect("leader is pending");
                             state.repeat.release(key);
-                            state.process_non_shift_key_press(leader.time, leader.key, qh);
+                            state.process_non_shift_key_press(leader.time, leader.key, qh, true);
                             state.repeat.release(key);
                             if let Some(xkb_state) = &mut state.xkb_state {
                                 xkb_state.update_key(xkb_keycode(key), xkb::KeyDirection::Up);
@@ -2638,7 +3279,10 @@ impl Dispatch<zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2, (
                         }
                         state.repeat.release(key);
                         let shift = keysym.is_some_and(is_shift_keysym);
-                        let shift_tap = shift && state.shift_down && state.shift_tap;
+                        let shift_tap = shift
+                            && state.shift_down
+                            && state.shift_tap
+                            && state.current_modifiers() == Modifiers::SHIFT;
                         if shift {
                             state.shift_down = false;
                             state.shift_tap = false;
@@ -2830,6 +3474,39 @@ fn is_shift_keysym(keysym: u32) -> bool {
     keysym == xkb::keysyms::KEY_Shift_L || keysym == xkb::keysyms::KEY_Shift_R
 }
 
+/// X11 core modifier masks, as carried in the low byte of `XKeyEvent.state`.
+const X11_SHIFT_MASK: u16 = 1 << 0;
+const X11_LOCK_MASK: u16 = 1 << 1;
+const X11_CONTROL_MASK: u16 = 1 << 2;
+const X11_MOD1_MASK: u16 = 1 << 3;
+const X11_MOD2_MASK: u16 = 1 << 4;
+const X11_MOD3_MASK: u16 = 1 << 5;
+const X11_MOD4_MASK: u16 = 1 << 6;
+const X11_MOD5_MASK: u16 = 1 << 7;
+
+/// Modifier bits driven by our own XIM key tracking (depressed modifiers).
+const XIM_TRACKED_MOD_MASK: u16 =
+    X11_SHIFT_MASK | X11_CONTROL_MASK | X11_MOD1_MASK | X11_MOD4_MASK | X11_MOD5_MASK;
+/// Toggle locks taken from the server event state.
+const XIM_LOCKED_MOD_MASK: u16 = X11_LOCK_MASK | X11_MOD2_MASK;
+/// Remaining modifier bit preserved verbatim from the server state.
+const XIM_PRESERVED_MOD_MASK: u16 = X11_MOD3_MASK;
+
+/// X11 modifier bit for a modifier keysym, if we track it ourselves.
+fn modifier_mask_for_keysym(keysym: u32) -> Option<u16> {
+    match keysym {
+        xkb::keysyms::KEY_Shift_L | xkb::keysyms::KEY_Shift_R => Some(X11_SHIFT_MASK),
+        xkb::keysyms::KEY_Control_L | xkb::keysyms::KEY_Control_R => Some(X11_CONTROL_MASK),
+        xkb::keysyms::KEY_Alt_L
+        | xkb::keysyms::KEY_Alt_R
+        | xkb::keysyms::KEY_Meta_L
+        | xkb::keysyms::KEY_Meta_R => Some(X11_MOD1_MASK),
+        xkb::keysyms::KEY_Super_L | xkb::keysyms::KEY_Super_R => Some(X11_MOD4_MASK),
+        xkb::keysyms::KEY_ISO_Level3_Shift | xkb::keysyms::KEY_Mode_switch => Some(X11_MOD5_MASK),
+        _ => None,
+    }
+}
+
 fn is_modifier_keysym(keysym: u32) -> bool {
     matches!(
         keysym,
@@ -2848,6 +3525,19 @@ fn is_modifier_keysym(keysym: u32) -> bool {
             | xkb::keysyms::KEY_ISO_Level3_Shift
             | xkb::keysyms::KEY_ISO_Level5_Shift
     )
+}
+
+/// Hardware function/media keys such as the keyboard F-row and Fn-layer XF86
+/// keys (brightness, volume, media transport, calculator, vendor keys).
+///
+/// These keysyms are not text input and must always be passed through to the
+/// compositor/application untouched instead of being treated as composition
+/// input or shortcut triggers.
+fn is_hardware_function_keysym(keysym: u32) -> bool {
+    // F1..=F35
+    (xkb::keysyms::KEY_F1..=xkb::keysyms::KEY_F35).contains(&keysym)
+        // XF86 multimedia, brightness, launch and vendor-specific keys
+        || (0x1008_0000..=0x1008_ffff).contains(&keysym)
 }
 
 fn has_module(language: LanguageId) -> bool {
@@ -2886,8 +3576,9 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
             "wubi" => {
                 let kind = WubiVersionKind::parse(&config.zh.wubi.version).unwrap_or_default();
                 let custom_table = !config.zh.wubi.table.trim().is_empty();
-                let mut dictionary = if custom_table {
-                    match Dictionary::load(expand_tilde(&config.zh.wubi.table)) {
+                let dictionary: Arc<Dictionary> = if custom_table {
+                    let mut dictionary = match Dictionary::load(expand_tilde(&config.zh.wubi.table))
+                    {
                         Ok(mut dictionary) => {
                             dictionary.retain_unified_ideographs();
                             dictionary
@@ -2899,17 +3590,32 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                             );
                             Dictionary::new()
                         }
+                    };
+                    dictionary.merge_override(user_words.clone());
+                    Arc::new(dictionary)
+                } else if user_words.is_empty() {
+                    match miuni_wubi::try_bundled_dictionary() {
+                        Ok(dictionary) => dictionary,
+                        Err(error) => {
+                            eprintln!("warning: {error}");
+                            Arc::new(Dictionary::new())
+                        }
                     }
                 } else {
                     match miuni_wubi::try_bundled_dictionary() {
-                        Ok(dictionary) => (*dictionary).clone(),
+                        Ok(dictionary) => {
+                            let mut merged = (*dictionary).clone();
+                            merged.merge_override(user_words.clone());
+                            Arc::new(merged)
+                        }
                         Err(error) => {
                             eprintln!("warning: {error}");
-                            Dictionary::new()
+                            let mut merged = Dictionary::new();
+                            merged.merge_override(user_words.clone());
+                            Arc::new(merged)
                         }
                     }
                 };
-                dictionary.merge_override(user_words.clone());
                 if dictionary.is_empty() {
                     eprintln!(
                         "warning: wubi is enabled but no table or personal entries exist; \
@@ -2926,10 +3632,7 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
                         " from installed Shuishan Wubi 98 dictionary".to_owned()
                     }
                 );
-                modules.push(Box::new(WubiModule::from_dictionary(
-                    kind,
-                    Arc::new(dictionary),
-                )));
+                modules.push(Box::new(WubiModule::from_dictionary(kind, dictionary)));
             }
             other => eprintln!("warning: unknown Chinese scheme {other:?}"),
         }
@@ -2938,6 +3641,16 @@ fn build_chinese_modules(config: &Config, user_store: &UserDictStore) -> Vec<Box
 }
 
 fn load_pinyin_dictionary(path: &str, user_words: &Dictionary) -> Arc<Dictionary> {
+    let custom = !path.trim().is_empty();
+    if !custom && user_words.is_empty() {
+        return match miuni_pinyin::try_builtin_dictionary() {
+            Ok(builtin) => builtin,
+            Err(error) => {
+                eprintln!("warning: {error}");
+                Arc::new(Dictionary::new())
+            }
+        };
+    }
     let mut dictionary = match miuni_pinyin::try_builtin_dictionary() {
         Ok(builtin) => (*builtin).clone(),
         Err(error) => {
@@ -2945,7 +3658,7 @@ fn load_pinyin_dictionary(path: &str, user_words: &Dictionary) -> Arc<Dictionary
             Dictionary::new()
         }
     };
-    if !path.trim().is_empty() {
+    if custom {
         match Dictionary::load(expand_tilde(path)) {
             Ok(extra) => {
                 dictionary.merge_override(extra);
@@ -3142,7 +3855,10 @@ fn parse_config_args(args: &[String]) -> Result<ConfigBootstrap, String> {
 }
 
 fn print_help() {
-    println!("usage: miuni-daemon [--config PATH] [--verbose] [--demo] [--slots a,b,c]");
+    println!(
+        "usage: miuni-daemon [--config PATH] [--verbose] [--demo] [--slots a,b,c] \
+         [--no-xwayland] [--xim-name NAME]"
+    );
     println!("Starts the Miuni input method on Wayland/niri.");
     println!();
     println!("Input modes (3 customizable modes, Ctrl+Space cycles 1 -> 2 -> 3):");
@@ -3200,6 +3916,10 @@ fn print_help() {
     println!("Advanced:");
     println!("  --shift-tap forward   (default) forward Shift immediately; no typing delay");
     println!("  --shift-tap swallow   hold Shift until release; a lone tap is invisible");
+    println!("  --no-xwayland          disable XIM for X11/XWayland applications");
+    println!("  --xim-name NAME        XIM server name (default: $XMODIFIERS @im= or miuni)");
+    println!("  MIUNI_NO_XWAYLAND=1    same as --no-xwayland");
+    println!("  MIUNI_XIM_NAME=NAME    override the XIM server name");
     println!();
     println!("Config file:");
     println!("  --config PATH    load TOML (default: $XDG_CONFIG_HOME/miuni/config.toml)");
@@ -3226,6 +3946,16 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
                 }
             }
             "--no-config" | "--print-config" | "--print-schema" | "--help" | "-h" => {}
+            "--no-xwayland" => {}
+            "--xim-name" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or("--xim-name needs a non-empty server name")?;
+                if value.trim().is_empty() {
+                    return Err("--xim-name needs a non-empty server name".to_owned());
+                }
+            }
             "--verbose" | "-v" => config.debug.verbose = true,
             "--demo" => config.debug.demo = true,
             "--slots" => {
@@ -3416,7 +4146,23 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
     Ok(())
 }
 
+/// Keep large transient dictionary parse buffers out of glibc's retained
+/// per-thread arenas. Without this, loading several tens-of-megabytes TSVs in
+/// sequence leaves freed parser buffers mapped at the heap high-water mark and
+/// inflates the long-running daemon's RSS by tens of megabytes.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tune_allocator_for_lexicons() {
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn tune_allocator_for_lexicons() {}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tune_allocator_for_lexicons();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args
         .iter()
@@ -3550,6 +4296,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = State::new(config, config_path, args.clone(), bindings)?;
     event_queue.roundtrip(&mut state)?;
     state.initialize(&qh)?;
+    state.start_xwayland();
 
     println!(
         "Miuni ready. mode {}/{}: {} active {} (Ctrl+Space cycles modes)",
@@ -3591,35 +4338,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    let mut x11_ready = true;
     loop {
         event_queue.flush()?;
         event_queue.dispatch_pending(&mut state)?;
         state.process_due_repeat(&qh);
+        state.process_xwayland(&qh, x11_ready);
         event_queue.flush()?;
         if state.quit {
             break;
         }
 
-        let timeout = state.repeat_timeout().map_or(-1, |duration| {
+        let timeout = match (state.repeat_timeout(), state.xwayland.retry_timeout()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+        .map_or(-1, |duration| {
             let millis = duration.as_micros().div_ceil(1_000);
             i32::try_from(millis).unwrap_or(i32::MAX)
         });
         let Some(guard) = event_queue.prepare_read() else {
             continue;
         };
-        let mut fds = libc::pollfd {
-            fd: guard.connection_fd().as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // Safety: `fds` is a valid pointer to one initialized pollfd.
-        let ready = unsafe { libc::poll(&mut fds, 1, timeout) };
+        let x11_fd = state.xwayland.fd();
+        let mut fds = [
+            libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: x11_fd.unwrap_or(-1),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let nfds = if x11_fd.is_some() { 2 } else { 1 };
+        // Safety: `fds` points to `nfds` initialized pollfd entries.  Native
+        // Wayland keeps using the exact same single-fd fast path when
+        // XWayland is not connected; when it is, poll waits on both sockets
+        // without any extra thread or periodic wakeup.
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), nfds, timeout) };
+        x11_ready = false;
         if ready > 0 {
-            match guard.read() {
-                Ok(_) => {}
-                Err(wayland_client::backend::WaylandError::Io(error))
-                    if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error.into()),
+            if fds[0].revents != 0 {
+                match guard.read() {
+                    Ok(_) => {}
+                    Err(wayland_client::backend::WaylandError::Io(error))
+                        if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            if nfds == 2 && fds[1].revents != 0 {
+                x11_ready = true;
             }
         } else if ready < 0 {
             let error = std::io::Error::last_os_error();
@@ -3636,6 +4407,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use miuni_module::{Completion, LatticeEdge};
+
+    #[test]
+    fn hardware_function_keys_are_passed_through_untouched() {
+        for keysym in [
+            xkb::keysyms::KEY_F1,
+            xkb::keysyms::KEY_F12,
+            xkb::keysyms::KEY_F35,
+            xkb::keysyms::KEY_XF86MonBrightnessUp,
+            xkb::keysyms::KEY_XF86MonBrightnessDown,
+            xkb::keysyms::KEY_XF86AudioRaiseVolume,
+            xkb::keysyms::KEY_XF86AudioLowerVolume,
+            xkb::keysyms::KEY_XF86AudioMute,
+            xkb::keysyms::KEY_XF86Calculator,
+            xkb::keysyms::KEY_XF86Tools,
+            0x1008_1200,
+        ] {
+            assert!(is_hardware_function_keysym(keysym), "{keysym:#x}");
+        }
+        for keysym in [
+            u32::from(b'a'),
+            u32::from(b'1'),
+            xkb::keysyms::KEY_space,
+            xkb::keysyms::KEY_Return,
+            xkb::keysyms::KEY_Escape,
+            xkb::keysyms::KEY_BackSpace,
+            xkb::keysyms::KEY_Shift_L,
+        ] {
+            assert!(!is_hardware_function_keysym(keysym), "{keysym:#x}");
+        }
+    }
 
     #[test]
     fn input_method_evdev_keycodes_use_the_xkb_offset() {
@@ -4287,5 +5088,53 @@ mod tests {
         assert_eq!(style.background, 0xff12_3456);
         assert_eq!(style.text, 0xffab_cdef);
         assert_eq!(style.selected_text, 0xffab_cdef);
+    }
+
+    #[test]
+    fn xwayland_cli_flags_parse_and_are_accepted_by_overrides() {
+        let args = vec![
+            "--no-xwayland".to_owned(),
+            "--xim-name".to_owned(),
+            "miuni-test".to_owned(),
+        ];
+        let mut config = Config::default();
+        apply_config_overrides(&args, &mut config).expect("flags accepted");
+        let options = XWaylandOptions::from_args(&args, false).expect("options");
+        assert!(!options.enabled);
+        assert_eq!(options.im_name.as_deref(), Some("miuni-test"));
+        assert!(XWaylandOptions::from_args(&["--xim-name".to_owned()], false).is_err());
+        assert!(
+            XWaylandOptions::from_args(&["--xim-name".to_owned(), "   ".to_owned()], false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn xim_frontend_and_popup_coordinates() {
+        let mut config = test_config_for("en");
+        config.user_dict.enabled = false;
+        let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
+        let focus = XimFocus {
+            client_id: 1,
+            ic_id: 1,
+            input_style: InputStyle::PREEDIT_POSITION | InputStyle::STATUS_NOTHING,
+            client_window: 1,
+            focus_window: 1,
+        };
+        assert_eq!(state.active_frontend(), None);
+        state.xim_focus = Some(focus);
+        assert_eq!(state.active_frontend(), Some(ActiveFrontend::Xim));
+        assert!(state.input_active());
+        state.active = true;
+        assert_eq!(state.active_frontend(), Some(ActiveFrontend::Wayland));
+
+        state.xim_popup_geom = Some(XimPopupGeometry {
+            scale: 1.5,
+            preedit_rows: 1,
+        });
+        let (x, y) = state.xim_pointer_position(150, 24 + 33 + 15).unwrap();
+        assert!((x - 100.0).abs() < 0.01);
+        assert!((y - 26.0).abs() < 0.01, "y={y}");
     }
 }

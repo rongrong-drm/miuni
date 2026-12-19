@@ -11,13 +11,43 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="romaji_group">
         <property name="title" translatable="yes">罗马字</property>
         <child>
-          <object class="AdwComboRow" id="romaji_row"></object>
+          <object class="AdwComboRow" id="romaji_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="katakana_row"></object>
+          <object class="AdwSwitchRow" id="katakana_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">format-text-plaintext-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="kyujitai_row"></object>
+          <object class="AdwSwitchRow" id="kyujitai_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">accessories-character-map-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
@@ -27,9 +57,21 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="ja_dictionary_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">accessories-dictionary-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">document-open-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">

@@ -15,6 +15,7 @@ miuni-lattice = { workspace = true }
 miuni-module = { workspace = true }
 miuni-protocol = { workspace = true }
 miuni-ui = { workspace = true }
+miuni-xim = { workspace = true }
 miuni-dict = { workspace = true }
 miuni-pinyin = { workspace = true }
 miuni-wubi = { workspace = true }

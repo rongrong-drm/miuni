@@ -11,14 +11,36 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="candidates_group">
         <property name="title" translatable="yes">候选列表</property>
         <child>
-          <object class="AdwSpinRow" id="page_size_row"></object>
+          <object class="AdwSpinRow" id="page_size_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-paged-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
           <object class="AdwActionRow" id="font_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">font-x-generic-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">document-open-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">
@@ -36,9 +58,21 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="japanese_font_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">font-x-generic-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">document-open-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">
@@ -58,27 +92,95 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="popup_group">
         <property name="title" translatable="yes">候选窗口</property>
-        <property name="description" translatable="yes">这里的颜色写入 miuni-config，由守护进程绘制候选窗；不是 GTK 主题样式。颜色设为“自动”时使用所选主题的 Material 3 配色。</property>
         <child>
-          <object class="AdwComboRow" id="theme_row"></object>
+          <object class="AdwComboRow" id="theme_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-appearance-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSpinRow" id="char_width_row"></object>
+          <object class="AdwSpinRow" id="char_width_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">format-text-bold-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSpinRow" id="line_height_row"></object>
+          <object class="AdwSpinRow" id="line_height_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-restore-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSpinRow" id="max_width_row"></object>
+          <object class="AdwSpinRow" id="max_width_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">zoom-fit-best-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSpinRow" id="padding_row"></object>
+          <object class="AdwSpinRow" id="padding_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-paged-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSpinRow" id="corner_radius_row"></object>
+          <object class="AdwSpinRow" id="corner_radius_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-grid-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
           <object class="AdwActionRow" id="background_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">color-select-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="clear_background_button">
                 <property name="icon-name">edit-clear-symbolic</property>
@@ -104,6 +206,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         </child>
         <child>
           <object class="AdwActionRow" id="border_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">color-select-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="clear_border_button">
                 <property name="icon-name">edit-clear-symbolic</property>
@@ -129,6 +240,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         </child>
         <child>
           <object class="AdwActionRow" id="selected_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">color-select-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="clear_selected_button">
                 <property name="icon-name">edit-clear-symbolic</property>
@@ -154,6 +274,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         </child>
         <child>
           <object class="AdwActionRow" id="text_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">color-select-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="clear_text_button">
                 <property name="icon-name">edit-clear-symbolic</property>

@@ -191,7 +191,7 @@ impl LanguagesPage {
             move |_| page.add_binding(
                 "profiles.bindings",
                 &gettext("添加模式切换绑定"),
-                &gettext("格式为 trigger=action，例如 ctrl+space=cycle。")
+                &gettext("例如 ctrl+space=cycle")
             )
         ));
         imp.add_binding_button.connect_clicked(glib::clone!(
@@ -200,7 +200,7 @@ impl LanguagesPage {
             move |_| page.add_binding(
                 "slots.bindings",
                 &gettext("添加槽位切换绑定"),
-                &gettext("格式为 trigger=action，例如 shift-tap=cycle。")
+                &gettext("例如 shift-tap=cycle")
             )
         ));
 
@@ -217,12 +217,9 @@ impl LanguagesPage {
             expander.remove(&row);
         }
         let bindings = self.controller().get_list(path);
-        expander.set_subtitle(&format!("{} {}", bindings.len(), gettext("条绑定")));
+        expander.set_subtitle(&format!("{} {}", bindings.len(), gettext("条")));
         for binding in bindings {
-            let row = adw::ActionRow::builder()
-                .title(&binding)
-                .subtitle(gettext("trigger=action"))
-                .build();
+            let row = adw::ActionRow::builder().title(&binding).build();
             let delete = gtk::Button::builder()
                 .icon_name("user-trash-symbolic")
                 .valign(gtk::Align::Center)
@@ -257,8 +254,13 @@ impl LanguagesPage {
     }
 
     fn add_binding(&self, path: &'static str, heading: &str, body: &str) {
+        let placeholder = if path == "profiles.bindings" {
+            "ctrl+space=cycle"
+        } else {
+            "shift-tap=cycle"
+        };
         let entry = gtk::Entry::builder()
-            .placeholder_text("shift-tap=cycle")
+            .placeholder_text(placeholder)
             .activates_default(true)
             .build();
         let dialog = adw::AlertDialog::builder()

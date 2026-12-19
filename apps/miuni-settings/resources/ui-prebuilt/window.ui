@@ -31,15 +31,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                         <property name="ellipsize">3</property>
                       </object>
                     </child>
-                    <child>
-                      <object class="GtkLabel" id="subtitle_label">
-                        <style>
-                          <class name="caption"/>
-                          <class name="dim-label"/>
-                        </style>
-                        <property name="ellipsize">3</property>
-                      </object>
-                    </child>
                   </object>
                 </property>
                 <child type="start">
@@ -108,6 +99,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                     <child>
                       <object class="GtkSearchEntry" id="search_entry">
                         <property name="placeholder-text" translatable="yes">搜索设置页面</property>
+                        <property name="hexpand">true</property>
                         <property name="margin-start">6</property>
                         <property name="margin-end">6</property>
                       </object>

@@ -274,9 +274,12 @@ impl EntryRowWidget {
         self.imp().title_label.set_text(&entry.surface);
         self.imp().subtitle_label.set_text(&entry.code);
         self.imp().surface.replace(entry.surface.clone());
-        self.imp()
-            .weight_label
-            .set_text(&format!("{} {}", entry.weight, gettext("权重")));
+        self.imp().weight_label.set_text(&entry.weight.to_string());
+        self.imp().weight_label.set_tooltip_text(Some(&format!(
+            "{} {}",
+            gettext("权重"),
+            entry.weight
+        )));
     }
 }
 

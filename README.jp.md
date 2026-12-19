@@ -4,7 +4,7 @@
 
 IBus・Fcitx・Rime のランタイムに依存しない、Rust 製の Wayland 入力法プロジェクト。
 
-中国語・日本語・英語モジュール、`Ctrl+Space` で切り替える 3 つのカスタマイズ可能な入力モード（`1+1`・`1+1+1`・`2+1`・重み付き `mixed`）、中国語の全ピイン／自然码ツーピン／五筆 98、日本語ローマ字と Mozc 辞書変換、中国語の簡体字⇄繁体字変換、日本語旧字体、言語別候補フォント、方向キーによる候補のページ送り・選択、Backspace 長押しの連続削除、設定・辞書のホットリロード、U/V 一時モード、個人辞書と候補メニュー、GTK4/libadwaita 設定フロントエンドに対応する。対象は Wayland + niri のみで、X11/XWayland には対応しない。
+中国語・日本語・英語モジュール、`Ctrl+Space` で切り替える 3 つのカスタマイズ可能な入力モード（`1+1`・`1+1+1`・`2+1`・重み付き `mixed`）、中国語の全ピイン／自然码ツーピン／五筆 98、日本語ローマ字と Mozc 辞書変換、中国語の簡体字⇄繁体字変換、日本語旧字体、言語別候補フォント、方向キーによる候補のページ送り・選択、Backspace 長押しの連続削除、設定・辞書のホットリロード、U/V 一時モード、個人辞書と候補メニュー、GTK4/libadwaita 設定フロントエンドに対応する。対象は Wayland + niri で、XWayland アプリ向けに組み込み XIM サーバーを備える（純粋な Wayland では追加オーバーヘッドなし、`--no-xwayland` で無効化可能）。
 
 中国語は MIT 基礎辞書と万象ピイン辞書、五筆はデフォルトで水杉入力法の 98 五筆辞書、日本語は Mozc 全量辞書をアプリと一緒に配布する。ディストリビューションのパッケージはフォントと辞書をデータファイルとしてシステムにインストールし、デーモンはインストール直後からそれらを既定のデータとして自動使用する（バイナリへコンパイルしない）。
 
@@ -65,6 +65,10 @@ cargo run -p miuni-daemon -- --verbose
 
 # 激活时按当前槽位注入示例组字（zh=nihao, ja=kani, en=hel）
 cargo run -p miuni-daemon -- --demo
+
+# XIM（XWayland アプリ対応）を無効化、または XIM サーバー名を指定
+cargo run -p miuni-daemon -- --no-xwayland
+cargo run -p miuni-daemon -- --xim-name miuni
 ```
 
 次に、`text-input-v3` をサポートする任意の入力欄へフォーカスを移す：
@@ -86,6 +90,22 @@ cargo run -p miuni-daemon -- --demo
 > 入力できない」ように見える。起動前に停止すること（例：`pkill -x fcitx5`）。
 > Miuni は 108 キー US 配列をコードに固定せず、niri が送る XKB keymap を読む。
 > 起動ログの `keymap ready: layouts [English (US)]` で現在の配列を確認できる。
+
+### XWayland / XIM アプリ
+
+Miuni は XIM プロトコルによる XWayland 対応を内蔵しており、fcitx/ibus デーモンは不要である。デーモンは `DISPLAY` を検出すると X11 に `@server=miuni` を登録し、純粋な Wayland セッション（`DISPLAY` 未設定）では X11 接続を作成せず追加オーバーヘッドはない。X11 ソケットは既存の主ループ `poll()` にそのまま組み込まれ、追加スレッドやポーリングタイマーはなく、XIM 候補ウィンドウも必要時にのみ生成するため Wayland 入力経路のキーごとのコストは増えない。
+
+X11 アプリは XIM 経由で Miuni に接続する：
+
+```sh
+export XMODIFIERS=@im=miuni
+export GTK_IM_MODULE=xim   # GTK3 など GTK immodule で XIM を選ぶツールキット
+```
+
+- GTK3、Xlib アプリ、Electron/Chromium など XIM 対応クライアントを利用できる。Qt5/Qt6 は XIM フロントエンドが削除されているため対象外。
+- XIM 候補ウィンドウは XWayland 内の override-redirect ウィンドウで、候補テーマと中国語／日本語フォントを再利用し、Position/Nothing スタイルでは preedit も描画する。マウスによる選択、右クリックメニュー、ホイール操作に対応する。
+- X11 接続が切れた場合（XWayland の再起動など）はバックオフ付きで自動再接続する。同じ XIM 名を別の入力メソッドが既に所有している場合は奪わない。
+- `--xim-name NAME` または `MIUNI_XIM_NAME` でサーバー名を変更できる（クライアントの `XMODIFIERS=@im=NAME` と一致させること）。`--no-xwayland` または `MIUNI_NO_XWAYLAND=1` で XIM を完全に無効化できる。
 
 候補ウィンドウは niri ネイティブの input-method popup を使い、GTK/Qt に依存しない。候補のフォントは言語ごとに選ばれる：中国語は**アプリと一緒にインストールされる MiSans Medium**（`candidates.font`）、日本語は**同様にインストールされる Noto Sans CJK JP**（`candidates.japanese_font`）を使い、同じ Unicode 文字でも中日で字形標準が異なる場合に混同されないようにしている。MiSans／Noto に無い文字は**インストールされる落尘无衬（Lorchin Sans）P0/P2**へ 1 文字ずつフォールバックし、空白にならないようにしている。これらのフォントファイルは `/usr/share/fonts/miuni/` にパッケージのデータファイルとしてインストールされ、デーモンのバイナリにはコンパイルされない。設定項目が空の場合はこれらの既定フォントを自動的に使う。`--font PATH` / `--ja-font PATH`、`MIUNI_FONT_DIR` または設定項目で上書きできる。利用可能なフォントが見つからない場合に限り、ASCII ビットマップフォントへフォールバックする。
 
@@ -542,6 +562,7 @@ crates/miuni-langid    CPU n-gram 语言先验与合成数据
 crates/miuni-config    可配置项的单一来源、校验与 schema 导出
 crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK）
 crates/miuni-protocol  直接 Wayland 协议绑定
+crates/miuni-xim       組み込み XIM サーバーと XWayland 候補ウィンドウ
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
 apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）

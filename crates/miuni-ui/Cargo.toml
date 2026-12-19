@@ -6,5 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-fontdue = { workspace = true }
+ab_glyph = { workspace = true }
+memmap2 = { workspace = true }
 miuni-data = { workspace = true }

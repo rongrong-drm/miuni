@@ -6,7 +6,6 @@ translation-domain "miuni-settings";
 template $MiuniAdvancedPage : Adw.PreferencesPage {
   Adw.PreferencesGroup composition_group {
     title: _("解码");
-    description: _("这些权重沿解码代价生效；不确定时保持默认。");
 
     Adw.SpinRow max_candidates_row {
     }
@@ -31,6 +30,12 @@ template $MiuniAdvancedPage : Adw.PreferencesPage {
     title: _("热重载");
 
     Adw.SwitchRow reload_row {
+      [prefix]
+      Image {
+        icon-name: "view-refresh-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
@@ -39,7 +44,13 @@ template $MiuniAdvancedPage : Adw.PreferencesPage {
 
     Adw.ExpanderRow debug_row {
       title: _("诊断开关");
-      subtitle: _("只在排查问题时启用");
+
+      [prefix]
+      Image {
+        icon-name: "applications-engineering-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
 
       Adw.SwitchRow verbose_row {
       }
@@ -53,38 +64,68 @@ template $MiuniAdvancedPage : Adw.PreferencesPage {
     title: _("维护");
 
     Adw.ActionRow preview_row {
-      title: _("预览将写入的 TOML");
+      title: _("预览配置");
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "view-reveal-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "go-next-symbolic";
+        styles ["dim-label"]
       }
     }
 
     Adw.ActionRow open_config_row {
       title: _("打开配置文件");
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "text-editor-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "go-next-symbolic";
+        styles ["dim-label"]
       }
     }
 
     Adw.ActionRow open_folder_row {
       title: _("打开配置目录");
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "folder-open-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "go-next-symbolic";
+        styles ["dim-label"]
       }
     }
 
     Adw.ActionRow defaults_row {
       title: _("恢复全部默认值");
       activatable: true;
-      [suffix]
+
+      [prefix]
       Image {
         icon-name: "edit-undo-symbolic";
+        styles ["row-icon"]
+        valign: center;
       }
     }
   }

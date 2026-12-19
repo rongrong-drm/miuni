@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 miuni-cjk = { workspace = true }
+rayon = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]

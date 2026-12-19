@@ -10,7 +10,6 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="composition_group">
         <property name="title" translatable="yes">解码</property>
-        <property name="description" translatable="yes">这些权重沿解码代价生效；不确定时保持默认。</property>
         <child>
           <object class="AdwSpinRow" id="max_candidates_row"></object>
         </child>
@@ -35,7 +34,17 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="reload_group">
         <property name="title" translatable="yes">热重载</property>
         <child>
-          <object class="AdwSwitchRow" id="reload_row"></object>
+          <object class="AdwSwitchRow" id="reload_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-refresh-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
@@ -45,7 +54,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwExpanderRow" id="debug_row">
             <property name="title" translatable="yes">诊断开关</property>
-            <property name="subtitle" translatable="yes">只在排查问题时启用</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">applications-engineering-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child>
               <object class="AdwSwitchRow" id="verbose_row"></object>
             </child>
@@ -61,11 +78,23 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <property name="title" translatable="yes">维护</property>
         <child>
           <object class="AdwActionRow" id="preview_row">
-            <property name="title" translatable="yes">预览将写入的 TOML</property>
+            <property name="title" translatable="yes">预览配置</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-reveal-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
@@ -74,9 +103,21 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="AdwActionRow" id="open_config_row">
             <property name="title" translatable="yes">打开配置文件</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">text-editor-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
@@ -85,9 +126,21 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="AdwActionRow" id="open_folder_row">
             <property name="title" translatable="yes">打开配置目录</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">folder-open-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
@@ -96,9 +149,13 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="AdwActionRow" id="defaults_row">
             <property name="title" translatable="yes">恢复全部默认值</property>
             <property name="activatable">true</property>
-            <child type="suffix">
+            <child type="prefix">
               <object class="GtkImage">
                 <property name="icon-name">edit-undo-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
               </object>
             </child>
           </object>

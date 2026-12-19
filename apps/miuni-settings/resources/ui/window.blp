@@ -23,11 +23,6 @@ template $MiuniWindow : Adw.ApplicationWindow {
             styles ["heading"]
             ellipsize: end;
           }
-
-          Label subtitle_label {
-            styles ["caption", "dim-label"]
-            ellipsize: end;
-          }
         };
 
         [start]
@@ -87,6 +82,7 @@ template $MiuniWindow : Adw.ApplicationWindow {
 
           SearchEntry search_entry {
             placeholder-text: _("搜索设置页面");
+            hexpand: true;
             margin-start: 6;
             margin-end: 6;
           }

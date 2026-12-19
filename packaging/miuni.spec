@@ -42,18 +42,21 @@ Miuni is a multi-language input method for Wayland (Chinese, Japanese, English)
 without IBus, Fcitx or Rime. Three customizable input modes (1+1, 1+1+1, 2+1,
 weighted mixed) switch with Ctrl+Space, with modular mixed input, pinyin,
 double pinyin, wubi, romaji, U/V modes, candidate paging/selection and personal
-dictionaries. It targets niri and does not support X11 or XWayland.
+dictionaries. It targets niri and supports XWayland applications through a
+built-in XIM server.
 
 Miuni 是一个不依赖 IBus / Fcitx / Rime 的 Wayland 多语言输入法
 （中文、日文、英文）。支持三种可自定义输入模式（1+1、1+1+1、2+1、加权 mixed），
 使用 Ctrl+Space 切换；内置中英日混合输入、拼音/双拼/五笔/罗马字、U/V 模式、
-候选翻页与选词、个人词库等功能。目标合成器为 niri，不支持 X11 与 XWayland。
+候选翻页与选词、个人词库等功能。目标合成器为 niri，并通过内置 XIM 服务支持
+XWayland 应用。
 
 Miuni は IBus / Fcitx / Rime に依存しない Wayland 向け多言語入力メソッド
 （中国語・日本語・英語）です。3 つのカスタマイズ可能な入力モード
 （1+1・1+1+1・2+1・重み付き mixed）を Ctrl+Space で切り替え、混合入力、
 ピイン／ツーピン／五筆／ローマ字、U/V モード、候補ページ送り・選択、個人辞書に
-対応します。対象は niri のみで、X11 と XWayland には対応しません。
+対応します。対象は niri で、組み込み XIM サーバーにより XWayland アプリに
+対応します。
 %if "%{miuni_untested}" == "1"
 .
 WARNING: this aarch64 build has NOT been tested on real hardware.
@@ -90,6 +93,16 @@ cp -a %{miuni_stage}/. %{buildroot}/
 /usr/lib/systemd/user/miuni-daemon.service
 
 %changelog
+* Sat Dec 19 2026 Miuni contributors - 0.1.0~beta.4-1
+- Add built-in XIM server for XWayland applications (GTK3, Xlib,
+  Electron/Chromium, ...) with lazy X11 connection and candidate window.
+- Keep the native Wayland path free of extra threads, timers and per-key
+  syscalls; X11 runs on the existing poll() loop.
+- Compact code-indexed dictionaries, parallel parsing and decoding,
+  longer candidate paging (default 256), mmap + glyph-cached font
+  rendering and fractional scaling for XWayland popups.
+- Streamline the settings frontend and sync README / design docs.
+  (Wayland/niri primary, XWayland supported via built-in XIM.)
 * Tue Dec 15 2026 Miuni contributors - 0.1.0~beta.3-1
 - Add three customizable input modes switched with Ctrl+Space: 1+1, 1+1+1,
   2+1 and weighted mixed, with configurable languages/weights.

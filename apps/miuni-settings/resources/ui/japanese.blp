@@ -8,12 +8,30 @@ template $MiuniJapanesePage : Adw.PreferencesPage {
     title: _("罗马字");
 
     Adw.ComboRow romaji_row {
+      [prefix]
+      Image {
+        icon-name: "preferences-desktop-locale-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SwitchRow katakana_row {
+      [prefix]
+      Image {
+        icon-name: "format-text-plaintext-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SwitchRow kyujitai_row {
+      [prefix]
+      Image {
+        icon-name: "accessories-character-map-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
@@ -22,10 +40,20 @@ template $MiuniJapanesePage : Adw.PreferencesPage {
 
     Adw.ActionRow ja_dictionary_row {
       activatable: true;
+
+      [prefix]
+      Image {
+        icon-name: "accessories-dictionary-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+
       [suffix]
       Image {
         icon-name: "document-open-symbolic";
+        styles ["dim-label"]
       }
+
       [suffix]
       Button clear_ja_dictionary_button {
         icon-name: "edit-clear-symbolic";

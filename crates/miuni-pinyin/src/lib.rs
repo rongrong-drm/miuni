@@ -18,12 +18,29 @@ use std::sync::{Arc, OnceLock};
 
 use miuni_core::{BytePos, LanguageId, ModuleId};
 use miuni_dict::{DictEntry, Dictionary};
-use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor};
+use miuni_module::{
+    Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDescriptor, dedup_edges,
+};
 
 pub use syllables::SYLLABLES;
 
 const MODULE_ID: ModuleId = ModuleId("zh-pinyin");
-const MAX_EDGES: usize = 40;
+/// Edges kept per analyze() call after dedup. The bundled lexicon has
+/// ~900 readings for `yi` alone, so this must be in the hundreds for the
+/// candidate window to page like a mainstream IME instead of stopping
+/// after a couple of pages. The lattice decoder's top_k (256 by default)
+/// is the final cut; this cap only bounds per-span work.
+const MAX_EDGES: usize = 320;
+/// Exact readings kept for the whole typed code.
+const MAX_EXACT_EDGES: usize = 256;
+/// Prefix-completion rows kept for the whole typed code.
+const MAX_COMPLETION_EDGES: usize = 128;
+/// Codes scanned for prefix completions. The Wanxiang lexicon has over a
+/// million codes, so scanning only the first few hundred lexicographic
+/// codes (the old limit) hid most completions behind `zha*`/`yi[a]*`.
+const MAX_COMPLETION_KEYS: usize = 2048;
+/// Exact readings kept per shorter prefix when segmenting (`ni|hao`).
+const MAX_SEGMENT_EDGES: usize = 128;
 const MAX_WORD_SYLLABLES: usize = 4;
 
 /// MIT-licensed base pinyin dictionary, installed with the application.
@@ -292,7 +309,13 @@ impl PinyinModule {
         let total = query.len();
 
         // The whole typed string is a code: exact candidates and completions.
-        for (rank, entry) in self.dictionary.exact(query).iter().enumerate() {
+        for (rank, entry) in self
+            .dictionary
+            .exact(query)
+            .iter()
+            .take(MAX_EXACT_EDGES)
+            .enumerate()
+        {
             push_edge(
                 &mut edges,
                 start,
@@ -306,7 +329,7 @@ impl PinyinModule {
         }
         for (rank, (code, entry)) in self
             .dictionary
-            .prefix_ranked(query, 256, MAX_EDGES)
+            .prefix_ranked(query, MAX_COMPLETION_KEYS, MAX_COMPLETION_EDGES)
             .into_iter()
             .enumerate()
         {
@@ -329,7 +352,13 @@ impl PinyinModule {
         // A shorter code that prefixes the typed string: `wo|yong`.
         for (index, _) in query.char_indices().skip(1) {
             let prefix = &query[..index];
-            for (rank, entry) in self.dictionary.exact(prefix).iter().enumerate() {
+            for (rank, entry) in self
+                .dictionary
+                .exact(prefix)
+                .iter()
+                .take(MAX_SEGMENT_EDGES)
+                .enumerate()
+            {
                 push_edge(
                     &mut edges,
                     start,
@@ -374,11 +403,11 @@ impl PinyinModule {
                         let mut candidate = prefix.clone();
                         candidate.push_str(syllable);
                         next.push(candidate);
-                        if next.len() >= 8 {
+                        if next.len() >= 32 {
                             break;
                         }
                     }
-                    if next.len() >= 8 {
+                    if next.len() >= 32 {
                         break;
                     }
                 }
@@ -387,7 +416,13 @@ impl PinyinModule {
 
             let end = start + units * 2;
             for code in combinations {
-                for (rank, entry) in self.dictionary.exact(&code).iter().enumerate() {
+                for (rank, entry) in self
+                    .dictionary
+                    .exact(&code)
+                    .iter()
+                    .take(MAX_EXACT_EDGES)
+                    .enumerate()
+                {
                     push_edge(
                         &mut edges,
                         start,
@@ -436,7 +471,7 @@ fn push_edge(
     edges: &mut Vec<LatticeEdge>,
     start: BytePos,
     end: BytePos,
-    entry: &DictEntry,
+    entry: DictEntry<'_>,
     rank: usize,
     base_cost: f32,
     completion: Completion,
@@ -454,7 +489,7 @@ fn push_edge(
             end,
             MODULE_ID,
             LanguageId::ZH,
-            entry.surface.clone(),
+            entry.surface.to_owned(),
             cost,
             completion,
         )
@@ -462,27 +497,8 @@ fn push_edge(
     );
 }
 
-fn finish_edges(mut edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
-    // One surface per (start, end): keep its cheapest reading.
-    edges.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-    let mut result: Vec<LatticeEdge> = Vec::new();
-    for edge in edges {
-        if let Some(existing) = result.iter_mut().find(|current| {
-            current.start == edge.start
-                && current.end == edge.end
-                && current.surface == edge.surface
-        }) {
-            if edge.cost < existing.cost {
-                *existing = edge;
-            }
-        } else {
-            result.push(edge);
-            if result.len() >= MAX_EDGES {
-                break;
-            }
-        }
-    }
-    result
+fn finish_edges(edges: Vec<LatticeEdge>) -> Vec<LatticeEdge> {
+    dedup_edges(edges, MAX_EDGES)
 }
 
 fn load_builtin_dictionary() -> Result<Arc<Dictionary>, String> {
@@ -490,12 +506,11 @@ fn load_builtin_dictionary() -> Result<Arc<Dictionary>, String> {
         miuni_data::dictionary_path(BASE_DICTIONARY_FILE).map_err(|error| error.to_string())?;
     let wanxiang_path =
         miuni_data::dictionary_path(WANXIANG_DICTIONARY_FILE).map_err(|error| error.to_string())?;
-    let mut dictionary = Dictionary::load(&base_path)
-        .map_err(|error| format!("cannot load {}: {error}", base_path.display()))?;
-    let wanxiang = Dictionary::load(&wanxiang_path)
-        .map_err(|error| format!("cannot load {}: {error}", wanxiang_path.display()))?;
-    dictionary.merge(wanxiang);
-    dictionary.retain_unified_ideographs();
+    let dictionary = Dictionary::load_many_filtered(
+        &[base_path, wanxiang_path],
+        miuni_cjk::is_all_unified_ideographs,
+    )
+    .map_err(|error| format!("cannot load pinyin dictionaries: {error}"))?;
     Ok(Arc::new(dictionary))
 }
 
@@ -545,11 +560,11 @@ mod tests {
         let nihao: Vec<&str> = dictionary
             .exact("nihao")
             .iter()
-            .map(|entry| entry.surface.as_str())
+            .map(|entry| entry.surface)
             .collect();
         assert!(nihao.contains(&"你好"));
         assert_eq!(nihao.first().copied(), Some("你好"));
-        assert_eq!(dictionary.exact("a")[0].surface, "啊");
+        assert_eq!(dictionary.exact("a").first().unwrap().surface, "啊");
     }
 
     #[test]
@@ -591,6 +606,17 @@ mod tests {
         let module = PinyinModule::full();
         let surfaces = families(&module, "ni", 0);
         assert_eq!(surfaces.first().map(String::as_str), Some("你"));
+    }
+
+    #[test]
+    fn full_pinyin_keeps_a_long_exact_candidate_list() {
+        // `yi` alone has ~900 readings in the bundled lexicon; the module
+        // must keep hundreds so the window can page through them like a
+        // mainstream IME instead of stopping at 40.
+        let module = PinyinModule::full();
+        let surfaces = families(&module, "yi", 0);
+        assert!(surfaces.len() > 200, "yi edges: {}", surfaces.len());
+        assert_eq!(surfaces.first().map(String::as_str), Some("以"));
     }
 
     #[test]

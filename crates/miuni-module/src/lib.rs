@@ -1,5 +1,7 @@
 //! Input scheme interface and lattice edge types.
 
+use std::collections::HashSet;
+
 use miuni_core::{Assembly, BytePos, ContentPurpose, LanguageId, ModuleId};
 
 /// Metadata for a registered input scheme.
@@ -67,9 +69,36 @@ impl LatticeEdge {
     }
 }
 
+/// Keep the cheapest edge for every `(start, end, surface)` and cap the result.
+///
+/// The stable cost sort preserves the module's original rank order for equal
+/// costs, while the hash set makes deduplication linear instead of the old
+/// O(n²) scan over every edge.
+pub fn dedup_edges(mut edges: Vec<LatticeEdge>, limit: usize) -> Vec<LatticeEdge> {
+    if edges.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    edges.sort_by(|left, right| left.cost.total_cmp(&right.cost));
+    let mut seen = HashSet::with_capacity(edges.len());
+    let mut keep = Vec::with_capacity(limit.min(edges.len()));
+    for (index, edge) in edges.iter().enumerate() {
+        if seen.insert((edge.start, edge.end, edge.surface.as_str())) {
+            keep.push(index);
+            if keep.len() == limit {
+                break;
+            }
+        }
+    }
+    drop(seen);
+    let mut slots: Vec<Option<LatticeEdge>> = edges.into_iter().map(Some).collect();
+    keep.into_iter()
+        .filter_map(|index| slots[index].take())
+        .collect()
+}
+
 /// A language/scheme module. Implementations should be stateless with respect to
 /// the raw buffer; the coordinator owns composition state.
-pub trait ImeModule {
+pub trait ImeModule: Send + Sync {
     fn descriptor(&self) -> ModuleDescriptor;
 
     fn analyze(&self, input: &str, start: BytePos, ctx: &ModuleContext<'_>) -> Vec<LatticeEdge>;

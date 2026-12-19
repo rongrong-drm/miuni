@@ -5,6 +5,10 @@ use miuni_module::{Completion, ImeModule, LatticeEdge, ModuleContext, ModuleDesc
 
 const MODULE_ID: ModuleId = ModuleId("en-latin");
 
+/// Completions kept per analyze() call. User dictionaries can add many
+/// words, so this must comfortably exceed a screenful for paging.
+const MAX_EDGES: usize = 256;
+
 pub const COMMON_WORDS: &[&str] = &[
     "the",
     "be",
@@ -276,7 +280,7 @@ impl ImeModule for EnglishModule {
             .words
             .iter()
             .filter(|word| word.starts_with(&query))
-            .take(32)
+            .take(MAX_EDGES)
             .enumerate()
         {
             let exact = word.len() == query.len();

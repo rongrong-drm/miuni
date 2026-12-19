@@ -202,8 +202,11 @@ mod tests {
     #[test]
     fn coerce_rejects_out_of_range_integers() {
         let spec = find_spec("composition.max_candidates").expect("spec");
-        assert!(coerce(spec, Value::Integer(64)).is_err());
-        assert_eq!(coerce(spec, Value::Integer(8)).unwrap(), Value::Integer(8));
+        assert!(coerce(spec, Value::Integer(2048)).is_err());
+        assert_eq!(
+            coerce(spec, Value::Integer(256)).unwrap(),
+            Value::Integer(256)
+        );
     }
 
     #[test]

@@ -9,12 +9,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <template class="MiuniOverviewPage" parent="AdwPreferencesPage">
     <child>
       <object class="AdwPreferencesGroup" id="power_group">
-        <property name="title" translatable="yes">输入法开关</property>
-        <property name="description" translatable="yes">启用后立即启动 miuni-daemon，并在登录时自动启动；关闭后停止守护进程。</property>
+        <property name="title" translatable="yes">输入法</property>
         <child>
           <object class="AdwSwitchRow" id="power_switch">
             <property name="title" translatable="yes">启用 Miuni 输入法</property>
-            <property name="subtitle" translatable="yes">正在检测守护进程状态…</property>
+            <property name="subtitle" translatable="yes">检测中…</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
       </object>
@@ -25,9 +33,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_session">
             <property name="title" translatable="yes">会话</property>
-            <property name="subtitle" translatable="yes">Wayland 会话与显示名</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-display-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkLabel" id="session_status">
+                <style>
+                  <class name="status-pill"/>
+                </style>
                 <property name="valign">3</property>
               </object>
             </child>
@@ -36,9 +55,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_compositor">
             <property name="title" translatable="yes">合成器</property>
-            <property name="subtitle" translatable="yes">niri 通过 NIRI_SOCKET 识别</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">applications-system-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkLabel" id="compositor_status">
+                <style>
+                  <class name="status-pill"/>
+                </style>
                 <property name="valign">3</property>
               </object>
             </child>
@@ -47,9 +77,20 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_protocol">
             <property name="title" translatable="yes">输入法协议</property>
-            <property name="subtitle" translatable="yes">探测 input-method-v2 / text-input-v3</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">network-transmit-receive-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkLabel" id="protocol_status">
+                <style>
+                  <class name="status-pill"/>
+                </style>
                 <property name="valign">3</property>
               </object>
             </child>
@@ -62,20 +103,17 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           </object>
         </child>
         <child>
-          <object class="AdwActionRow" id="row_daemon">
-            <property name="title" translatable="yes">守护进程</property>
-            <property name="subtitle" translatable="yes">miuni-daemon 是否正在运行</property>
-            <child type="suffix">
-              <object class="GtkLabel" id="daemon_status">
+          <object class="AdwExpanderRow" id="monitors_row">
+            <property name="title" translatable="yes">显示器</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">video-display-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
                 <property name="valign">3</property>
               </object>
             </child>
-          </object>
-        </child>
-        <child>
-          <object class="AdwExpanderRow" id="monitors_row">
-            <property name="title" translatable="yes">显示器</property>
-            <property name="subtitle" translatable="yes">来自 GDK，逐个输出核对缩放</property>
           </object>
         </child>
       </object>
@@ -86,7 +124,15 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_config_path">
             <property name="title" translatable="yes">配置文件</property>
-            <property name="subtitle"></property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">text-x-generic-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkButton" id="copy_path_button">
                 <property name="icon-name">edit-copy-symbolic</property>
@@ -102,16 +148,35 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_config_time">
             <property name="title" translatable="yes">上次修改</property>
-            <property name="subtitle"></property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-system-time-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwActionRow" id="row_issues">
             <property name="title" translatable="yes">配置健康</property>
-            <property name="subtitle"></property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-system-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkLabel" id="health_status">
+                <style>
+                  <class name="status-pill"/>
+                </style>
                 <property name="valign">3</property>
               </object>
             </child>
@@ -122,31 +187,36 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
                   <class name="flat"/>
                 </style>
                 <property name="valign">3</property>
-                <property name="tooltip-text" translatable="yes">查看全部问题</property>
+                <property name="tooltip-text" translatable="yes">查看问题</property>
                 <property name="visible">false</property>
               </object>
             </child>
-          </object>
-        </child>
-        <child>
-          <object class="AdwActionRow" id="row_reserved">
-            <property name="title" translatable="yes">预留选项</property>
-            <property name="subtitle"></property>
           </object>
         </child>
       </object>
     </child>
     <child>
       <object class="AdwPreferencesGroup" id="actions_group">
-        <property name="title" translatable="yes">操作</property>
+        <property name="title" translatable="yes">快捷操作</property>
         <child>
           <object class="AdwActionRow" id="row_open_config">
             <property name="title" translatable="yes">打开配置文件</property>
-            <property name="subtitle" translatable="yes">用系统默认编辑器打开 config.toml</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">text-editor-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
@@ -155,33 +225,67 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
           <object class="AdwActionRow" id="row_open_folder">
             <property name="title" translatable="yes">打开配置目录</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">folder-open-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
         </child>
         <child>
           <object class="AdwActionRow" id="row_preview">
-            <property name="title" translatable="yes">预览将写入的 TOML</property>
-            <property name="subtitle" translatable="yes">保存前检查最终内容</property>
+            <property name="title" translatable="yes">预览配置</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-reveal-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">go-next-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
         </child>
         <child>
           <object class="AdwActionRow" id="row_copy_command">
-            <property name="title" translatable="yes">复制守护进程启动命令</property>
-            <property name="subtitle">miuni-daemon</property>
+            <property name="title" translatable="yes">复制启动命令</property>
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">system-run-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">edit-copy-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
           </object>
@@ -189,11 +293,14 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_reload">
             <property name="title" translatable="yes">从磁盘重新载入</property>
-            <property name="subtitle" translatable="yes">丢弃未保存的修改</property>
             <property name="activatable">true</property>
-            <child type="suffix">
+            <child type="prefix">
               <object class="GtkImage">
                 <property name="icon-name">view-refresh-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
               </object>
             </child>
           </object>
@@ -201,11 +308,14 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwActionRow" id="row_defaults">
             <property name="title" translatable="yes">恢复全部默认值</property>
-            <property name="subtitle" translatable="yes">可用 Ctrl+Z 撤销；保存后生效</property>
             <property name="activatable">true</property>
-            <child type="suffix">
+            <child type="prefix">
               <object class="GtkImage">
                 <property name="icon-name">edit-undo-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
               </object>
             </child>
           </object>

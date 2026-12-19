@@ -4,7 +4,7 @@
 
 ## 1. 目标
 
-- Linux 原生输入法，只支持 Wayland，第一目标为 niri。
+- Linux 原生输入法，以 Wayland 为主，第一目标为 niri；XWayland 应用通过内置 XIM 服务适配。
 - 不依赖 IBus、Fcitx、Rime 等现有输入法运行时或框架。
 - 仅面向美式键盘，但仍通过 `xkbcommon` 解析实际 keymap，不硬编码物理键码。
 - Rust 实现，本地词典与规则，轻量、低延迟、可测试。
@@ -722,6 +722,16 @@ code -> [Entry { surface, cost, frequency, pos, annotation }]
 
 KWin 等合成器需要 `input-method-unstable-v1` 适配，但不在第一版关键路径。GNOME/Mutter 通常通过 IBus D-Bus 集成，不暴露通用 Wayland 输入法接口；在坚持“不依赖 IBus”的前提下，不把 GNOME 列为无条件支持目标。
 
+### 9.4 XWayland / XIM 适配
+
+XWayland 应用通过内置的 XIM 协议服务（`crates/miuni-xim`）接入，不引入 IBus/Fcitx/Rime 运行时，也不链接 libX11/libxcb（仅使用纯 Rust 的 `x11rb` 连接）：
+
+- 仅当环境存在 `DISPLAY` 时懒连接 X11 并注册 `@server=<name>` selection；纯 Wayland 会话不创建 X11 连接、线程或定时器，Wayland 输入路径零额外开销。
+- X11 socket 与 Wayland socket 一起放进守护进程现有 `poll()`；XIM 候选窗为按需创建的 override-redirect 窗口，复用 Material 3 主题、候选中/日字体与分数缩放（读取 `Xft.dpi`，缺省回退 Wayland 输出缩放），支持鼠标点选、右键菜单与滚轮。
+- 处理 XIM 的 Connect/Open/QueryExtension/EncodingNegotiation（COMPOUND_TEXT 或 UTF8_STRING）/CreateIc/SetIcFocus/ForwardEvent/Preedit/Commit 等请求；input style 支持 Preedit Position/Callbacks/Nothing/None 与 Status Nothing/None。提交与转发事件带同步帧控制，保证快速连打时的提交顺序。
+- 键位翻译复用 niri keyboard grab 下发的 XKB keymap（尚无 grab 时回退默认 RMLVO），并在 XIM 路径自行跟踪修饰键（Shift/Ctrl/Alt/Super），以兼容 XTest 等不更新事件 state 的转发源；回传给客户端的 XKeyEvent.state 也使用归一化后的掩码。
+- X11 连接断开后指数退避重连（2s 起，最长 30s）；同名 XIM 服务器已被占用时不抢占；`--no-xwayland` / `MIUNI_NO_XWAYLAND=1` 可禁用，`--xim-name` / `MIUNI_XIM_NAME` 可修改服务器名。
+
 ## 10. 按键仲裁
 
 建议优先级：
@@ -758,6 +768,7 @@ miuni/
     miuni-config/
     miuni-wayland/
     miuni-ui/
+    miuni-xim/
   modules/
     zh-double-pinyin/   -> crates/miuni-pinyin
     zh-wubi/            -> crates/miuni-wubi

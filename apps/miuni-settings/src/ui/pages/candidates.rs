@@ -221,7 +221,7 @@ impl SettingsPage for CandidatesPage {
 
         let font = controller.get_text("candidates.font");
         imp.font_row.set_subtitle(&if font.trim().is_empty() {
-            gettext("随应用安装的 MiSans Medium（默认）")
+            gettext("MiSans Medium")
         } else {
             row::display_path(&font)
         });
@@ -229,7 +229,7 @@ impl SettingsPage for CandidatesPage {
         let japanese_font = controller.get_text("candidates.japanese_font");
         imp.japanese_font_row
             .set_subtitle(&if japanese_font.trim().is_empty() {
-                gettext("随应用安装的 Noto Sans CJK JP（默认）")
+                gettext("Noto Sans CJK JP")
             } else {
                 row::display_path(&japanese_font)
             });
@@ -265,9 +265,9 @@ impl SettingsPage for CandidatesPage {
             row::refresh_color(button, &controller, path);
             let automatic = controller.get_text(path) == "0x00000000";
             row.set_subtitle(&if automatic {
-                gettext("自动：跟随 Material 3 主题")
+                gettext("自动")
             } else {
-                gettext("自定义颜色，覆盖主题")
+                gettext("自定义")
             });
             clear.set_sensitive(!automatic);
         }

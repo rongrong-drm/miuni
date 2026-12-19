@@ -4,7 +4,7 @@
 
 一个不依赖 IBus、Fcitx、Rime 运行时的 Rust Wayland 输入法项目。
 
-支持中文、日文、英文模块；三种可自定义输入模式通过 `Ctrl+Space` 切换（`1+1`、`1+1+1`、`2+1` 与加权 `mixed`）；中文全拼/自然码双拼/五笔 98、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、方向键候选翻页与选词、长按退格连续删除、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单以及 GTK4/libadwaita 设置前端。目标环境为 Wayland + niri，不支持 X11/XWayland。
+支持中文、日文、英文模块；三种可自定义输入模式通过 `Ctrl+Space` 切换（`1+1`、`1+1+1`、`2+1` 与加权 `mixed`）；中文全拼/自然码双拼/五笔 98、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、方向键候选翻页与选词、长按退格连续删除、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单以及 GTK4/libadwaita 设置前端。目标环境为 Wayland + niri，并内置 XIM 服务适配 XWayland 应用（纯 Wayland 下无额外开销，可用 `--no-xwayland` 关闭）。
 
 中文默认使用随应用安装的 MIT 基础词库与万象拼音词库，五笔默认使用随应用安装的水杉输入法 98 五笔词库，日文默认使用随应用安装的全量 Mozc 词典。安装包会把这些字体和词库放进系统数据目录，守护进程安装后自动作为默认数据加载，不编译进二进制。
 
@@ -64,6 +64,10 @@ cargo run -p miuni-daemon -- --verbose
 
 # 激活时按当前槽位注入示例组字（zh=nihao, ja=kani, en=hel）
 cargo run -p miuni-daemon -- --demo
+
+# 禁用 XIM（XWayland 应用支持），或指定 XIM 服务器名
+cargo run -p miuni-daemon -- --no-xwayland
+cargo run -p miuni-daemon -- --xim-name miuni
 ```
 
 然后焦点移到任意支持 `text-input-v3` 的输入框：
@@ -85,6 +89,22 @@ cargo run -p miuni-daemon -- --demo
 > 例如 `pkill -x fcitx5`。Miuni 不在代码里硬编码 108 键美式键盘，而是读取 niri
 > 下发的 XKB keymap；启动后日志会打印 `keymap ready: layouts [English (US)]`，
 > 可用来确认当前布局。
+
+### XWayland / XIM 应用
+
+Miuni 内置基于 XIM 协议的 XWayland 适配，不依赖 fcitx/ibus 守护进程。守护进程检测到 `DISPLAY` 时会在 X11 中注册 `@server=miuni`；纯 Wayland 会话（未设置 `DISPLAY`）不会创建 X11 连接，保持零额外开销。X11 socket 直接并入主循环的 `poll()`，不新增线程或轮询定时器；XIM 候选窗按需懒创建，Wayland 输入路径不增加逐键开销。
+
+X11 应用通过 XIM 接入 Miuni：
+
+```sh
+export XMODIFIERS=@im=miuni
+export GTK_IM_MODULE=xim   # GTK3 等通过 GTK immodule 选择 XIM 的工具包
+```
+
+- 支持 XIM 的客户端可直接使用，例如 GTK3、Xlib 程序和 Electron/Chromium；Qt5/Qt6 已移除 XIM 前端，不在此列。
+- XIM 候选窗使用 XWayland 内的 override-redirect 窗口，复用候选主题与中/日字体，在 Position/Nothing 风格下同时绘制 preedit，支持鼠标点选、右键菜单与滚轮。
+- X11 连接断开（如 XWayland 重启）后会自动退避重连；若同名 XIM 服务器已被其他输入法占用，Miuni 不会抢占。
+- `--xim-name NAME` 或 `MIUNI_XIM_NAME` 可修改服务器名（客户端 `XMODIFIERS=@im=NAME` 需一致）；`--no-xwayland` 或 `MIUNI_NO_XWAYLAND=1` 可完全禁用 XIM。
 
 候选窗口使用 niri 原生 input-method popup，不依赖 GTK/Qt。候选按语言选择字体：中文默认使用**随应用安装的 MiSans Medium**（`candidates.font`），日文默认使用**随应用安装的 Noto Sans CJK JP**（`candidates.japanese_font`），这样同一个 Unicode 字在中日字形标准不同时不会混淆。MiSans 或 Noto 缺少的汉字会逐字回退到**随应用安装的落尘无衬（Lorchin Sans）P0/P2**，不再显示为空白。字体文件作为安装包数据文件安装到 `/usr/share/fonts/miuni/`，不编译进守护进程；配置项留空时会自动找到这些默认字体。仍可用 `--font PATH` / `--ja-font PATH`、`MIUNI_FONT_DIR` 或配置项覆盖；找不到任何可用字体时才退回 ASCII 位图字体。
 
@@ -532,6 +552,7 @@ crates/miuni-langid    CPU n-gram 语言先验与合成数据
 crates/miuni-config    可配置项的单一来源、校验与 schema 导出
 crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK）
 crates/miuni-protocol  直接 Wayland 协议绑定
+crates/miuni-xim       内置 XIM 服务器与 XWayland 候选窗
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
 apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）

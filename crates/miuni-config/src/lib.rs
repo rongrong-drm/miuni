@@ -291,7 +291,7 @@ impl Default for ProfilesConfig {
 impl Default for CompositionConfig {
     fn default() -> Self {
         Self {
-            max_candidates: 8,
+            max_candidates: 256,
             language_weight: 1.0,
             switch_penalty: 0.15,
             partial_penalty: 0.75,
@@ -608,10 +608,10 @@ impl Config {
             });
         }
 
-        if !(1..=32).contains(&self.composition.max_candidates) {
+        if !(1..=1024).contains(&self.composition.max_candidates) {
             issues.push(Issue {
                 path: "composition.max_candidates",
-                message: "must be between 1 and 32".to_owned(),
+                message: "must be between 1 and 1024".to_owned(),
             });
         }
         for (path, value) in [
@@ -1929,9 +1929,9 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
     OptionSpec {
         path: "composition.max_candidates",
         section: "composition",
-        kind: OptionKind::Integer { min: 1, max: 32 },
-        default: DefaultValue::Integer(8),
-        description: "格解码产生的候选数量上限",
+        kind: OptionKind::Integer { min: 1, max: 1024 },
+        default: DefaultValue::Integer(256),
+        description: "格解码产生的候选数量上限；按 candidates.page_size 翻页，调大可翻更长的候选列表",
         status: Status::Active,
         restart_required: false,
     },

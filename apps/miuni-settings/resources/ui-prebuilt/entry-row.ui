@@ -37,8 +37,7 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="GtkLabel" id="weight_label">
         <style>
-          <class name="caption"/>
-          <class name="dim-label"/>
+          <class name="count-badge"/>
         </style>
         <property name="valign">3</property>
       </object>

@@ -55,20 +55,20 @@ impl DictRow {
 
     pub fn bind(&self, info: &DictInfo) {
         self.imp().title_label.set_text(&info.name);
-        self.imp().subtitle_label.set_text(&format!(
-            "{} · {} {} · {} {}",
+        let mut subtitle = format!(
+            "{} · {} {}",
             labels::language_name(&info.language),
             info.entry_count,
-            gettext("条"),
-            gettext("优先级"),
-            info.priority
-        ));
+            gettext("条")
+        );
+        if info.priority != 0 {
+            subtitle.push_str(&format!(" · P{}", info.priority));
+        }
+        self.imp().subtitle_label.set_text(&subtitle);
         self.set_tooltip_text(Some(&info.dir.display().to_string()));
-        self.imp().enabled_label.set_text(&gettext(if info.enabled {
-            "启用"
-        } else {
-            "已停用"
-        }));
+        self.imp()
+            .enabled_label
+            .set_text(&gettext(if info.enabled { "启用" } else { "停用" }));
         self.set_opacity(if info.enabled { 1.0 } else { 0.6 });
     }
 }

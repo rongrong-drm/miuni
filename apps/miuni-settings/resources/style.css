@@ -1,23 +1,59 @@
 /* Miuni settings — only libadwaita / GTK named colours, no literal hex. */
 
-.option-path {
-  font-family: monospace;
-  font-size: 0.85em;
+.nav-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.nav-icon,
+.row-icon {
+  color: @accent_color;
+  -gtk-icon-size: 16px;
+}
+
+.list-icon {
+  color: @accent_color;
+  -gtk-icon-size: 20px;
+}
+
+.status-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  font-weight: 700;
 }
 
 .status-ok {
-  color: @accent_color;
-  font-weight: 600;
+  background-color: @success_bg_color;
+  color: @success_fg_color;
 }
 
 .status-warning {
-  color: @warning_color;
-  font-weight: 600;
+  background-color: @warning_bg_color;
+  color: @warning_fg_color;
 }
 
 .status-error {
-  color: @destructive_color;
+  background-color: @error_bg_color;
+  color: @error_fg_color;
+}
+
+.meta-caption {
+  font-size: 0.82em;
+}
+
+.count-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: @card_bg_color;
+  border: 1px solid @card_shade_color;
+  font-size: 0.82em;
   font-weight: 600;
+}
+
+.option-path {
+  font-family: monospace;
+  font-size: 0.85em;
 }
 
 .monitor-scale {

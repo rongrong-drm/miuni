@@ -4,7 +4,7 @@
 
 A Rust Wayland input method that does not depend on the IBus, Fcitx, or Rime runtimes.
 
-Miuni supports Chinese, Japanese and English modules, three customizable input modes switched with `Ctrl+Space` (`1+1`, `1+1+1`, `2+1`, and weighted `mixed`), Chinese full Pinyin / Ziran double Pinyin / Wubi 98, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language candidate fonts, candidate paging and selection with arrow keys, client-side key repeat for held Backspace, config/dictionary hot reload, U/V temporary modes, personal dictionaries with the candidate menu, and a GTK4/libadwaita settings frontend. It targets Wayland + niri; X11 and XWayland are not supported.
+Miuni supports Chinese, Japanese and English modules, three customizable input modes switched with `Ctrl+Space` (`1+1`, `1+1+1`, `2+1`, and weighted `mixed`), Chinese full Pinyin / Ziran double Pinyin / Wubi 98, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language candidate fonts, candidate paging and selection with arrow keys, client-side key repeat for held Backspace, config/dictionary hot reload, U/V temporary modes, personal dictionaries with the candidate menu, and a GTK4/libadwaita settings frontend. It targets Wayland + niri and includes a built-in XIM server for XWayland applications (zero extra overhead on pure Wayland; disable with `--no-xwayland`).
 
 Chinese uses the MIT base lexicon plus Wanxiang Pinyin shipped with the app, Wubi uses the installed Shuishan Wubi 98 dictionary by default, and Japanese uses the installed full Mozc dictionary. Distribution packages install these fonts and dictionaries as data files; the daemon automatically uses them as defaults after installation instead of compiling them into the binary.
 
@@ -66,6 +66,10 @@ cargo run -p miuni-daemon -- --verbose
 
 # Inject a sample composition on activation (zh=nihao, ja=kani, en=hel)
 cargo run -p miuni-daemon -- --demo
+
+# Disable XIM (XWayland application support), or choose the XIM server name
+cargo run -p miuni-daemon -- --no-xwayland
+cargo run -p miuni-daemon -- --xim-name miuni
 ```
 
 Then move focus to any input field that supports `text-input-v3`:
@@ -87,6 +91,22 @@ Then move focus to any input field that supports `text-input-v3`:
 > work at all". Stop it first, e.g. `pkill -x fcitx5`. Miuni does not hard-code a
 > 108-key US layout: it reads the XKB keymap niri sends, and logs
 > `keymap ready: layouts [English (US)]` so the active layout is visible.
+
+### XWayland / XIM applications
+
+Miuni includes a built-in XIM server for XWayland applications, with no fcitx/ibus daemon required. When `DISPLAY` is present the daemon registers `@server=miuni` on X11; on a pure Wayland session (no `DISPLAY`) it never opens an X11 connection and adds no overhead. The X11 socket is folded into the daemon's existing `poll()` loop with no extra threads or polling timers, and the XIM candidate window is created lazily, so the Wayland input path gains no per-key cost.
+
+Point X11 clients at Miuni through XIM:
+
+```sh
+export XMODIFIERS=@im=miuni
+export GTK_IM_MODULE=xim   # toolkits like GTK3 that select XIM through a GTK immodule
+```
+
+- XIM-capable clients work directly, such as GTK3, Xlib programs and Electron/Chromium; Qt5/Qt6 removed their XIM frontend and are not covered.
+- The XIM candidate window is an override-redirect XWayland window that reuses the candidate theme and Chinese/Japanese fonts, also draws the preedit for Position/Nothing styles, and supports click selection, the context menu and scrolling.
+- If the X11 connection drops (for example when XWayland restarts), Miuni reconnects with backoff; if another input method already owns the same XIM name, Miuni does not steal it.
+- `--xim-name NAME` or `MIUNI_XIM_NAME` changes the server name (the client's `XMODIFIERS=@im=NAME` must match); `--no-xwayland` or `MIUNI_NO_XWAYLAND=1` disables XIM completely.
 
 The candidate window uses niri's native input-method popup and does not depend on GTK/Qt. Candidates pick a font per language: Chinese uses the **MiSans Medium installed with the app** (`candidates.font`) and Japanese uses the **installed Noto Sans CJK JP** (`candidates.japanese_font`), so the same Unicode character is never confused when the Chinese and Japanese glyph standards differ. Characters missing from MiSans/Noto fall back per glyph to the installed **Lorchin Sans (落尘无衬) P0/P2** fonts instead of rendering blank. Fonts are installed as package data files under `/usr/share/fonts/miuni/`, not compiled into the daemon binary; empty config values automatically select these defaults. They can still be overridden with `--font PATH` / `--ja-font PATH`, `MIUNI_FONT_DIR` or config keys. Only when no usable font can be found does it fall back to the ASCII bitmap font.
 
@@ -543,6 +563,7 @@ crates/miuni-langid    CPU n-gram 语言先验与合成数据
 crates/miuni-config    可配置项的单一来源、校验与 schema 导出
 crates/miuni-ui        候选 popup 渲染（ASCII 位图 + 中/日分字体 CJK）
 crates/miuni-protocol  直接 Wayland 协议绑定
+crates/miuni-xim       Built-in XIM server and XWayland candidate window
 apps/miuni-probe       niri/Wayland 协议探针
 apps/miuni-daemon      standalone 输入法
 apps/miuni-dict        词典导入 CLI（Rime 风格 YAML / Mozc / 通用 TSV）

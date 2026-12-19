@@ -10,30 +10,88 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
     <child>
       <object class="AdwPreferencesGroup" id="u_group">
         <property name="title" translatable="yes">U 模式</property>
-        <property name="description" translatable="yes">输入 Unicode 码位，例如按住 Enter 再按 U，然后输入 4e00。</property>
         <child>
-          <object class="AdwSwitchRow" id="u_enabled_row"></object>
+          <object class="AdwSwitchRow" id="u_enabled_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">keyboard-brightness-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwEntryRow" id="u_trigger_row"></object>
+          <object class="AdwEntryRow" id="u_trigger_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="u_cjk_only_row"></object>
+          <object class="AdwSwitchRow" id="u_cjk_only_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">font-x-generic-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
     <child>
       <object class="AdwPreferencesGroup" id="v_group">
         <property name="title" translatable="yes">V 模式</property>
-        <property name="description" translatable="yes">数字、日期、时间与符号转换，例如 v123。</property>
         <child>
-          <object class="AdwSwitchRow" id="v_enabled_row"></object>
+          <object class="AdwSwitchRow" id="v_enabled_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">keyboard-brightness-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwEntryRow" id="v_trigger_row"></object>
+          <object class="AdwEntryRow" id="v_trigger_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="v_symbols_row"></object>
+          <object class="AdwSwitchRow" id="v_symbols_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-grid-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>

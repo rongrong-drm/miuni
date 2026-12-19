@@ -6,29 +6,63 @@ translation-domain "miuni-settings";
 template $MiuniModesPage : Adw.PreferencesPage {
   Adw.PreferencesGroup u_group {
     title: _("U 模式");
-    description: _("输入 Unicode 码位，例如按住 Enter 再按 U，然后输入 4e00。");
 
     Adw.SwitchRow u_enabled_row {
+      [prefix]
+      Image {
+        icon-name: "keyboard-brightness-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.EntryRow u_trigger_row {
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SwitchRow u_cjk_only_row {
+      [prefix]
+      Image {
+        icon-name: "font-x-generic-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 
   Adw.PreferencesGroup v_group {
     title: _("V 模式");
-    description: _("数字、日期、时间与符号转换，例如 v123。");
 
     Adw.SwitchRow v_enabled_row {
+      [prefix]
+      Image {
+        icon-name: "keyboard-brightness-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.EntryRow v_trigger_row {
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
 
     Adw.SwitchRow v_symbols_row {
+      [prefix]
+      Image {
+        icon-name: "view-grid-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
     }
   }
 }

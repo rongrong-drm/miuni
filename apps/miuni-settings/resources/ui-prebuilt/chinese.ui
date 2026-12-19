@@ -13,15 +13,43 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
         <child>
           <object class="AdwSwitchRow" id="pinyin_switch">
             <property name="title" translatable="yes">启用拼音</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
           <object class="AdwSwitchRow" id="wubi_switch">
             <property name="title" translatable="yes">启用五笔</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
           </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="traditional_row"></object>
+          <object class="AdwSwitchRow" id="traditional_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">preferences-desktop-locale-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
       </object>
     </child>
@@ -29,17 +57,49 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="pinyin_group">
         <property name="title" translatable="yes">拼音</property>
         <child>
-          <object class="AdwSwitchRow" id="double_pinyin_row"></object>
+          <object class="AdwSwitchRow" id="double_pinyin_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
-          <object class="AdwComboRow" id="double_pinyin_scheme_row"></object>
+          <object class="AdwComboRow" id="double_pinyin_scheme_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-grid-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
           <object class="AdwActionRow" id="dictionary_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">accessories-dictionary-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">document-open-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">
@@ -60,14 +120,36 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
       <object class="AdwPreferencesGroup" id="wubi_group">
         <property name="title" translatable="yes">五笔</property>
         <child>
-          <object class="AdwComboRow" id="wubi_version_row"></object>
+          <object class="AdwComboRow" id="wubi_version_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">view-grid-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
         </child>
         <child>
           <object class="AdwActionRow" id="wubi_table_row">
             <property name="activatable">true</property>
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">accessories-dictionary-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
             <child type="suffix">
               <object class="GtkImage">
                 <property name="icon-name">document-open-symbolic</property>
+                <style>
+                  <class name="dim-label"/>
+                </style>
               </object>
             </child>
             <child type="suffix">
