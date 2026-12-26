@@ -8,6 +8,24 @@ corresponding .blp file and regenerate this file with blueprint-compiler.
   <requires lib="gtk" version="4.0"/>
   <template class="MiuniAdvancedPage" parent="AdwPreferencesPage">
     <child>
+      <object class="AdwPreferencesGroup" id="anti_mistouch_group">
+        <property name="title" translatable="yes">防误触</property>
+        <child>
+          <object class="AdwSwitchRow" id="anti_mistouch_enabled_row">
+            <child type="prefix">
+              <object class="GtkImage">
+                <property name="icon-name">input-keyboard-symbolic</property>
+                <style>
+                  <class name="row-icon"/>
+                </style>
+                <property name="valign">3</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwPreferencesGroup" id="composition_group">
         <property name="title" translatable="yes">解码</property>
         <child>

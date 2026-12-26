@@ -55,6 +55,11 @@ trigger = "enter+v"
 # Single digits 1-9 show symbol groups.
 symbols = true
 
+[anti_mistouch]
+# When enabled, holding an alphabetic or digit key does not auto-repeat.
+# Only numbers and letters are affected; Backspace/arrows etc. still repeat.
+enabled = true
+
 [reload]
 # Re-read this file and the dictionaries below when their mtime changes.
 # Changes apply on the next key press or activation, no restart needed.

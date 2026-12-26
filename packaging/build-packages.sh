@@ -75,7 +75,7 @@ bindir=${bindir:-"$root/target/$triple/release"}
 # Debian / Arch accept "0.1.0-beta.1", rpm needs "~" instead of "-", Alpine
 # conventionally uses "_". Everything else is plain text, so keep them equal.
 base_version=${MIUNI_VERSION:-0.1.0}
-pre=${MIUNI_PRERELEASE:-beta.4}
+pre=${MIUNI_PRERELEASE:-beta.5}
 deb_version="${base_version}~${pre}"
 rpm_version="${base_version}~${pre}"
 pkg_version="${base_version}"        # + pkgrel below
@@ -156,7 +156,6 @@ stage="$work/stage"
 stage_tree() {
     rm -rf "$stage"
     mkdir -p "$stage/usr/bin" \
-        "$stage/usr/lib/environment.d" \
         "$stage/usr/share/doc/miuni" \
         "$stage/usr/share/miuni" \
         "$stage/usr/share/miuni/dicts" \
@@ -172,8 +171,6 @@ stage_tree() {
 
     install -m644 "$root/packaging/miuni-daemon.service" \
         "$stage/usr/lib/systemd/user/miuni-daemon.service"
-    install -m644 "$root/packaging/90-miuni.conf" \
-        "$stage/usr/lib/environment.d/90-miuni.conf"
 
     if printf '%s\n' "${binaries[@]}" | grep -qx miuni-settings; then
         mkdir -p "$stage/usr/share/applications" "$stage/usr/share/metainfo"

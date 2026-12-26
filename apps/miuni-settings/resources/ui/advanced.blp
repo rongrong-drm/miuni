@@ -4,6 +4,19 @@ using Adw 1;
 translation-domain "miuni-settings";
 
 template $MiuniAdvancedPage : Adw.PreferencesPage {
+  Adw.PreferencesGroup anti_mistouch_group {
+    title: _("防误触");
+
+    Adw.SwitchRow anti_mistouch_enabled_row {
+      [prefix]
+      Image {
+        icon-name: "input-keyboard-symbolic";
+        styles ["row-icon"]
+        valign: center;
+      }
+    }
+  }
+
   Adw.PreferencesGroup composition_group {
     title: _("解码");
 

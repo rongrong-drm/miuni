@@ -29,6 +29,7 @@ pub struct Config {
     pub slots: SlotsConfig,
     pub profiles: ProfilesConfig,
     pub modes: ModesConfig,
+    pub anti_mistouch: AntiMistouchConfig,
     pub composition: CompositionConfig,
     pub candidates: CandidatesConfig,
     pub popup: PopupConfig,
@@ -115,6 +116,13 @@ pub struct VModeConfig {
     pub trigger: String,
     /// Single digits 1-9 show symbol groups.
     pub symbols: bool,
+}
+
+/// Accidental-touch protection.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AntiMistouchConfig {
+    /// Ignore auto-repeat for alphabetic and digit keys while enabled.
+    pub enabled: bool,
 }
 
 /// Personal dictionary settings.
@@ -356,6 +364,12 @@ impl Default for VModeConfig {
             trigger: "enter+v".to_owned(),
             symbols: true,
         }
+    }
+}
+
+impl Default for AntiMistouchConfig {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 
@@ -792,6 +806,11 @@ impl Config {
         );
         let _ = writeln!(
             out,
+            "  \"anti_mistouch\": {{\n    \"enabled\": {}\n  }},",
+            self.anti_mistouch.enabled
+        );
+        let _ = writeln!(
+            out,
             "  \"composition\": {{\n    \"max_candidates\": {},\n    \"language_weight\": {},\n    \"switch_penalty\": {},\n    \"partial_penalty\": {},\n    \"prior_weight\": {},\n    \"span_evidence_weight\": {}\n  }},",
             self.composition.max_candidates,
             self.composition.language_weight,
@@ -908,6 +927,9 @@ impl Config {
         let _ = writeln!(out, "enabled = {}", self.modes.v.enabled);
         let _ = writeln!(out, "trigger = \"{}\"", toml_escape(&self.modes.v.trigger));
         let _ = writeln!(out, "symbols = {}\n", self.modes.v.symbols);
+
+        let _ = writeln!(out, "[anti_mistouch]");
+        let _ = writeln!(out, "enabled = {}\n", self.anti_mistouch.enabled);
 
         let _ = writeln!(out, "[reload]");
         let _ = writeln!(out, "enabled = {}\n", self.reload.enabled);
@@ -1305,6 +1327,9 @@ impl Config {
             "modes.v.enabled" => set_bool(&mut self.modes.v.enabled, value, path, issues),
             "modes.v.trigger" => set_string(&mut self.modes.v.trigger, value, path, issues),
             "modes.v.symbols" => set_bool(&mut self.modes.v.symbols, value, path, issues),
+            "anti_mistouch.enabled" => {
+                set_bool(&mut self.anti_mistouch.enabled, value, path, issues)
+            }
             "slots.bindings" => set_string_vec(&mut self.slots.bindings, value, path, issues),
             "slots.shift_tap" => match value.as_str().and_then(ShiftTapMode::parse) {
                 Some(mode) => self.slots.shift_tap = mode,
@@ -1891,6 +1916,15 @@ pub const OPTION_SPECS: &[OptionSpec] = &[
         restart_required: true,
     },
     OptionSpec {
+        path: "anti_mistouch.enabled",
+        section: "anti_mistouch",
+        kind: OptionKind::Bool,
+        default: DefaultValue::Bool(true),
+        description: "防误触：开启后长按数字或字母键不会连续输入（仅适用于数字和字母）",
+        status: Status::Active,
+        restart_required: false,
+    },
+    OptionSpec {
         path: "user_dict.enabled",
         section: "user_dict",
         kind: OptionKind::Bool,
@@ -2200,6 +2234,7 @@ pub fn schema_markdown() -> String {
         "profiles",
         "slots",
         "modes",
+        "anti_mistouch",
         "zh",
         "ja",
         "user_dict",
@@ -2445,7 +2480,9 @@ mod tests {
 
     #[test]
     fn defaults_are_valid() {
-        let issues = Config::default().validate();
+        let config = Config::default();
+        assert!(config.anti_mistouch.enabled);
+        let issues = config.validate();
         assert!(issues.is_empty(), "{issues:?}");
     }
 
@@ -2455,6 +2492,7 @@ mod tests {
             "profiles",
             "slots",
             "modes",
+            "anti_mistouch",
             "zh",
             "ja",
             "user_dict",
@@ -2529,6 +2567,7 @@ mod tests {
         assert!(json.contains("\"traditional\": true"));
         assert!(json.contains("\"standard\": \"kunrei\""));
         assert!(json.contains("\"kyujitai\": true"));
+        assert!(json.contains("\"anti_mistouch\": {\n    \"enabled\": true"));
     }
 
     #[test]
@@ -2956,6 +2995,7 @@ border = "#3a404bff"
         config.modes.u.cjk_only = false;
         config.modes.v.enabled = false;
         config.reload.enabled = false;
+        config.anti_mistouch.enabled = false;
         config.composition.max_candidates = 12;
         config.composition.language_weight = 2.5;
         config.composition.switch_penalty = 0.3;

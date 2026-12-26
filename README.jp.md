@@ -4,7 +4,7 @@
 
 IBus・Fcitx・Rime のランタイムに依存しない、Rust 製の Wayland 入力法プロジェクト。
 
-中国語・日本語・英語モジュール、`Ctrl+Space` で切り替える 3 つのカスタマイズ可能な入力モード（`1+1`・`1+1+1`・`2+1`・重み付き `mixed`）、中国語の全ピイン／自然码ツーピン／五筆 98、日本語ローマ字と Mozc 辞書変換、中国語の簡体字⇄繁体字変換、日本語旧字体、言語別候補フォント、方向キーによる候補のページ送り・選択、Backspace 長押しの連続削除、設定・辞書のホットリロード、U/V 一時モード、個人辞書と候補メニュー、GTK4/libadwaita 設定フロントエンドに対応する。対象は Wayland + niri で、XWayland アプリ向けに組み込み XIM サーバーを備える（純粋な Wayland では追加オーバーヘッドなし、`--no-xwayland` で無効化可能）。
+中国語・日本語・英語モジュール、`Ctrl+Space` で切り替える 3 つのカスタマイズ可能な入力モード（`1+1`・`1+1+1`・`2+1`・重み付き `mixed`）、中国語の全ピイン／自然码ツーピン／五筆 98、日本語ローマ字と Mozc 辞書変換、中国語の簡体字⇄繁体字変換、日本語旧字体、言語別候補フォント、方向キーによる候補のページ送り・選択、Backspace 長押しの連続削除、誤タッチ防止（既定で有効、数字・英字キーの長押しでは連続入力しない）、設定・辞書のホットリロード、U/V 一時モード、個人辞書と候補メニュー、GTK4/libadwaita 設定フロントエンドに対応する。対象は Wayland + niri で、XWayland アプリ向けに組み込み XIM サーバーを備える（純粋な Wayland では追加オーバーヘッドなし、`--no-xwayland` で無効化可能）。
 
 中国語は MIT 基礎辞書と万象ピイン辞書、五筆はデフォルトで水杉入力法の 98 五筆辞書、日本語は Mozc 全量辞書をアプリと一緒に配布する。ディストリビューションのパッケージはフォントと辞書をデータファイルとしてシステムにインストールし、デーモンはインストール直後からそれらを既定のデータとして自動使用する（バイナリへコンパイルしない）。
 
@@ -69,6 +69,8 @@ cargo run -p miuni-daemon -- --demo
 # XIM（XWayland アプリ対応）を無効化、または XIM サーバー名を指定
 cargo run -p miuni-daemon -- --no-xwayland
 cargo run -p miuni-daemon -- --xim-name miuni
+# 任意：Steam ゲームの起動オプションで XIM を完全に無効化（既定はオフ）
+cargo run -p miuni-daemon -- --steam-auto-config
 ```
 
 次に、`text-input-v3` をサポートする任意の入力欄へフォーカスを移す：
@@ -95,7 +97,7 @@ cargo run -p miuni-daemon -- --xim-name miuni
 
 Miuni は XIM プロトコルによる XWayland 対応を内蔵しており、fcitx/ibus デーモンは不要である。デーモンは `DISPLAY` を検出すると X11 に `@server=miuni` を登録し、純粋な Wayland セッション（`DISPLAY` 未設定）では X11 接続を作成せず追加オーバーヘッドはない。X11 ソケットは既存の主ループ `poll()` にそのまま組み込まれ、追加スレッドやポーリングタイマーはなく、XIM 候補ウィンドウも必要時にのみ生成するため Wayland 入力経路のキーごとのコストは増えない。
 
-X11 アプリは XIM 経由で Miuni に接続する。`XMODIFIERS=@im=miuni` はグローバルに設定してよい（パッケージは `/usr/lib/environment.d/90-miuni.conf` をインストールする。niri の `environment` ブロックでも niri が起動するアプリへ同じ値を渡せる）。`GTK_IM_MODULE=xim` は XWayland 上の GTK3/CEF アプリにだけ設定すること。グローバルに設定するとネイティブ GTK3 Wayland アプリが XIM モジュールを読み込み、`text-input-v3` を使えなくなる：
+X11 アプリは XIM 経由で Miuni に接続するが、`XMODIFIERS=@im=miuni` と `GTK_IM_MODULE=xim` は **XIM が必要な XWayland アプリごとにだけ設定する**。セッション全体（niri の `environment` ブロックや `environment.d`）へエクスポートしてはいけない。Wine/Proton などの X11 ゲームは `XMODIFIERS` を継承し、ゲームウィンドウ全体で 1 つの入力コンテキストにフォーカスを置くため、どのキー入力も入力メソッドへ送られ、テキスト欄以外でも候補ウィンドウが開いてしまう。`GTK_IM_MODULE=xim` もグローバルに設定すると、ネイティブ GTK3 Wayland アプリが XIM モジュールを読み込み `text-input-v3` を使えなくなる：
 
 ```sh
 # XWayland の GTK3/CEF アプリ専用（例：Steam）
@@ -103,7 +105,9 @@ XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - GTK3、Xlib アプリ、Electron/Chromium など XIM 対応クライアントを利用できる。Qt5/Qt6 は XIM フロントエンドが削除されているため対象外。
-- ネイティブ Wayland アプリ（Qt6 の WeChat、GTK3 Wayland アプリなど）は `text-input-v3` を使うため、これらの変数は不要。Steam などの XWayland GTK/CEF アプリではデスクトップエントリや起動ラッパーで 2 つの変数を個別に設定する。
+- XIM 経路ではフォーカス中の IC ごとに既定で**パススルー**となり、通常キー・修飾キー・ゲームのショートカットは変更されずアプリへ渡り、組字も候補ウィンドウも出ない。クライアントが実際のテキストカーソル位置（`SetIcValues` の spot/area）を通知した場合、または Position/Area 入力スタイルを使う場合は自動で組字を有効化する。Wine/Proton のようにウィンドウ全体で 1 つの IC を共有しカーソルを通知しないアプリでは、**Super+Space** でフォーカス中の IC の入力を手動で切り替えられる（このキー組み合わせは完全に消費され、単独の Super 入力は漏れない）。フォーカス移動や reset でパススルーへ戻る。ネイティブ Wayland 入力には影響しない。
+- ネイティブ Wayland アプリ（Qt6 の WeChat、ネイティブ GTK3/CEF ゲームなど）は `text-input-v3` を使うため、これらの変数は不要。
+- Steam などの XWayland GTK/CEF アプリではデスクトップエントリや起動ラッパーで 2 つの変数を個別に設定する。XIM が既定でパススルーになったため、Steam から起動したゲームは `XMODIFIERS` を継承しても非入力欄で入力メソッドを呼び出さず、ゲーム向けの一括無効化は不要になった。任意で `--steam-auto-config` または `MIUNI_STEAM_AUTO_CONFIG=1` を指定すると、Steam ライブラリと `localconfig.vdf` を走査し、既存および新規インストールのゲームへ `XMODIFIERS=@im=none %command%` を冪等に追記する（他の起動オプションや既存の `XMODIFIERS=` は保持し、Steam 実行中は編集せず、手動削除は尊重し、状態は `~/.local/state/miuni/steam-auto-config.state` に保存）。`--no-steam-auto-config` / `MIUNI_NO_STEAM_AUTO_CONFIG=1` で強制オフにできる。有効にするとゲームの XIM が完全に無効になりゲーム内チャットでも Miuni を使えないため、必要な場合はそのゲームの起動オプションを削除する。
 - XIM 候補ウィンドウは XWayland 内の override-redirect ウィンドウで、候補テーマと中国語／日本語フォントを再利用し、Position/Nothing スタイルでは preedit も描画する。マウスによる選択、右クリックメニュー、ホイール操作に対応する。
 - X11 接続が切れた場合（XWayland の再起動など）はバックオフ付きで自動再接続する。同じ XIM 名を別の入力メソッドが既に所有している場合は奪わない。
 - `--xim-name NAME` または `MIUNI_XIM_NAME` でサーバー名を変更できる（クライアントの `XMODIFIERS=@im=NAME` と一致させること）。`--no-xwayland` または `MIUNI_NO_XWAYLAND=1` で XIM を完全に無効化できる。

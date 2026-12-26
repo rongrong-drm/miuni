@@ -22,11 +22,11 @@ into the binaries and users do not have to configure paths. They also install
 configuration application and `miuni-daemon.service` as a systemd user unit.
 From the application's overview page the power switch starts/stops the daemon
 and (when the systemd user unit is available) enables it for future sessions.
-They also install `/usr/lib/environment.d/90-miuni.conf` with
-`XMODIFIERS=@im=miuni`, so XIM clients find the built-in server without
-manual setup.  XWayland GTK3/CEF apps still need `GTK_IM_MODULE=xim` per app
-(do not set it globally in a Wayland session, since native GTK3 Wayland apps
-would lose `text-input-v3`).
+XIM environment variables are intentionally not installed session-wide:
+XWayland GTK3/CEF apps need `XMODIFIERS=@im=miuni` and `GTK_IM_MODULE=xim`
+set per application. Exporting them globally makes native GTK3 Wayland apps
+lose `text-input-v3`, and makes Wine/Proton and other X11 games send every
+key press to the IME and pop up candidates outside text fields.
 
 Without `dpkg-deb`, `build-deb.sh` assembles a valid `.deb` with `ar`/`tar`:
 

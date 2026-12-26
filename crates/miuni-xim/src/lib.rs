@@ -182,6 +182,11 @@ pub enum BackendEvent {
     FocusIn(XimFocus),
     FocusOut(XimFocus),
     Reset(XimFocus),
+    /// The focused client reported a text caret anchor (spot/area), which
+    /// means a real editable field gained focus.  Daemons can use this to
+    /// enable composition without treating every focused XIM window as text
+    /// input.
+    TextInput(XimFocus),
     Popup(PopupEvent),
     SelectionLost,
 }
@@ -481,12 +486,16 @@ impl XimBackend {
             return None;
         }
         while let Some(key) = self.pending_keys.pop_front() {
-            if self.find_ic_indices(key.focus).is_some() {
+            if self.key_is_focused(&key) && self.find_ic_indices(key.focus).is_some() {
                 self.key_in_flight = Some(key);
                 return Some(key);
             }
         }
         None
+    }
+
+    fn key_is_focused(&self, key: &XimKeyEvent) -> bool {
+        is_focused_ic(self.focused, key.focus.client_id, key.focus.ic_id)
     }
 
     /// Drop queued client keys and any pending synchronous acknowledgement.
@@ -959,8 +968,21 @@ impl XimBackend {
                 input_context_id,
                 ic_attributes,
             } => {
+                let before_spot = self.clients[client_index]
+                    .find_ic(input_context_id)
+                    .and_then(|ic| ic.spot.clone());
                 if let Some(ic) = self.clients[client_index].find_ic_mut(input_context_id) {
                     apply_ic_attributes(ic, ic_attributes);
+                }
+                let anchor_changed = self.clients[client_index]
+                    .find_ic(input_context_id)
+                    .is_some_and(|ic| ic.spot.is_some() && ic.spot != before_spot);
+                if anchor_changed && is_focused_ic(self.focused, client_id, input_context_id) {
+                    if let Some(focus) =
+                        focus_from_client(&self.clients[client_index], input_context_id)
+                    {
+                        out.push(BackendEvent::TextInput(focus));
+                    }
                 }
                 self.send_to_client(
                     client_index,
@@ -1103,10 +1125,48 @@ impl XimBackend {
                 serial_number,
                 xev,
             } => {
+                if self.verbose {
+                    eprintln!(
+                        "xwayland: ForwardEvent ic={input_context_id} flag={flag:?} detail={}",
+                        xev.detail
+                    );
+                }
                 let Some(focus) = focus_from_client(&self.clients[client_index], input_context_id)
                 else {
                     return Ok(());
                 };
+                let focus_ref = FocusRef {
+                    client_id,
+                    ic_id: input_context_id,
+                };
+                if !is_focused_ic(self.focused, focus_ref.client_id, focus_ref.ic_id) {
+                    // Only the focused input context owns text input.  Games
+                    // and other X11 clients often keep an unfocused IC alive
+                    // and still forward keys through it; echo those events
+                    // unchanged so they never start composition or show the
+                    // candidate popup when the user is not editing text.
+                    let im_id = self.clients[client_index].id;
+                    self.send_to_client(
+                        client_index,
+                        Request::ForwardEvent {
+                            input_method_id: im_id,
+                            input_context_id,
+                            flag: ForwardEventFlag::empty(),
+                            serial_number,
+                            xev,
+                        },
+                    )?;
+                    if flag.contains(ForwardEventFlag::SYNCHRONOUS) {
+                        self.send_to_client(
+                            client_index,
+                            Request::SyncReply {
+                                input_method_id: im_id,
+                                input_context_id,
+                            },
+                        )?;
+                    }
+                    return Ok(());
+                }
                 let synchronous = flag.contains(ForwardEventFlag::SYNCHRONOUS);
                 self.pending_keys.push_back(XimKeyEvent {
                     focus,
@@ -1468,6 +1528,10 @@ fn focus_from_client(client: &Client, ic_id: u16) -> Option<XimFocus> {
     })
 }
 
+fn is_focused_ic(focused: Option<FocusRef>, client_id: u16, ic_id: u16) -> bool {
+    focused == Some(FocusRef { client_id, ic_id })
+}
+
 fn supported_input_styles() -> Vec<InputStyle> {
     // Position (over-the-spot) and Nothing (root) are server-drawn: our
     // candidate window shows the preedit line at the reported spot.  Callbacks
@@ -1658,6 +1722,18 @@ mod tests {
         let mut ic = InputContext::new(1);
         parse_nested_attributes(&mut ic, &nested);
         assert_eq!(ic.spot, Some(XimPoint { x: 12, y: 34 }));
+    }
+
+    #[test]
+    fn only_focused_input_context_owns_forwarded_keys() {
+        let focused = Some(FocusRef {
+            client_id: 2,
+            ic_id: 3,
+        });
+        assert!(is_focused_ic(focused, 2, 3));
+        assert!(!is_focused_ic(focused, 2, 4));
+        assert!(!is_focused_ic(focused, 1, 3));
+        assert!(!is_focused_ic(None, 2, 3));
     }
 
     #[test]

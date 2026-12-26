@@ -4,7 +4,7 @@
 
 一个不依赖 IBus、Fcitx、Rime 运行时的 Rust Wayland 输入法项目。
 
-支持中文、日文、英文模块；三种可自定义输入模式通过 `Ctrl+Space` 切换（`1+1`、`1+1+1`、`2+1` 与加权 `mixed`）；中文全拼/自然码双拼/五笔 98、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、方向键候选翻页与选词、长按退格连续删除、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单以及 GTK4/libadwaita 设置前端。目标环境为 Wayland + niri，并内置 XIM 服务适配 XWayland 应用（纯 Wayland 下无额外开销，可用 `--no-xwayland` 关闭）。
+支持中文、日文、英文模块；三种可自定义输入模式通过 `Ctrl+Space` 切换（`1+1`、`1+1+1`、`2+1` 与加权 `mixed`）；中文全拼/自然码双拼/五笔 98、日文罗马字与 Mozc 词典转换、中文简繁转换、日文旧字体、中/日分字体候选、方向键候选翻页与选词、长按退格连续删除、防误触（默认开启，长按数字或字母不连续输入）、配置/词典热重载、U/V 临时模式、多个人词库与候选菜单以及 GTK4/libadwaita 设置前端。目标环境为 Wayland + niri，并内置 XIM 服务适配 XWayland 应用（纯 Wayland 下无额外开销，可用 `--no-xwayland` 关闭）。
 
 中文默认使用随应用安装的 MIT 基础词库与万象拼音词库，五笔默认使用随应用安装的水杉输入法 98 五笔词库，日文默认使用随应用安装的全量 Mozc 词典。安装包会把这些字体和词库放进系统数据目录，守护进程安装后自动作为默认数据加载，不编译进二进制。
 
@@ -68,6 +68,8 @@ cargo run -p miuni-daemon -- --demo
 # 禁用 XIM（XWayland 应用支持），或指定 XIM 服务器名
 cargo run -p miuni-daemon -- --no-xwayland
 cargo run -p miuni-daemon -- --xim-name miuni
+# 可选：自动为 Steam 游戏写入完全禁用 XIM 的启动选项（默认关闭）
+cargo run -p miuni-daemon -- --steam-auto-config
 ```
 
 然后焦点移到任意支持 `text-input-v3` 的输入框：
@@ -94,7 +96,7 @@ cargo run -p miuni-daemon -- --xim-name miuni
 
 Miuni 内置基于 XIM 协议的 XWayland 适配，不依赖 fcitx/ibus 守护进程。守护进程检测到 `DISPLAY` 时会在 X11 中注册 `@server=miuni`；纯 Wayland 会话（未设置 `DISPLAY`）不会创建 X11 连接，保持零额外开销。X11 socket 直接并入主循环的 `poll()`，不新增线程或轮询定时器；XIM 候选窗按需懒创建，Wayland 输入路径不增加逐键开销。
 
-X11 应用通过 XIM 接入 Miuni。`XMODIFIERS=@im=miuni` 可以全局设置（安装包会提供 `/usr/lib/environment.d/90-miuni.conf`；也可在 niri 的 `environment` 块中设置，让 niri 启动的应用继承）；`GTK_IM_MODULE=xim` 只应给运行在 XWayland 下的 GTK3/CEF 应用设置，不要全局设置，否则原生 GTK3 Wayland 应用会改用 XIM 而失去 text-input-v3：
+X11 应用通过 XIM 接入 Miuni，但 `XMODIFIERS=@im=miuni` 和 `GTK_IM_MODULE=xim` **只应逐应用设置给需要 XIM 的 XWayland 程序**，不要全局导出（不要写进 niri 的 `environment` 块或 `environment.d`）：Wine/Proton 等 X11 游戏会继承 `XMODIFIERS`，并且整个游戏窗口只维护一个聚焦的输入上下文，于是任何按键都会送给输入法，在非输入框也弹出候选窗。`GTK_IM_MODULE=xim` 也不能全局设置，否则原生 GTK3 Wayland 应用会改用 XIM 而失去 text-input-v3：
 
 ```sh
 # 仅 XWayland GTK3/CEF 应用，例如 Steam
@@ -102,7 +104,9 @@ XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - 支持 XIM 的客户端可直接使用，例如 GTK3、Xlib 程序和 Electron/Chromium；Qt5/Qt6 已移除 XIM 前端，不在此列。
-- 原生 Wayland 应用（例如 Qt6 的微信、GTK3 Wayland 应用）走 `text-input-v3`，不需要设置上述变量；Steam 等 XWayland GTK/CEF 应用可用桌面入口或启动包装脚本单独带上两个变量。
+- XIM 路径默认对每个聚焦 IC 保持**透传**，普通按键、修饰键和游戏快捷键原样交给程序，不进入组字也不弹候选。客户端上报真实文本光标锚点（`SetIcValues` 的 spot/area），或使用 Position/Area 输入样式时自动开启组字；Wine/Proton 这类整个窗口共用一个 IC、且不上报光标的应用，在输入框内用 **Super+Space** 手动开关当前聚焦 IC 的输入，离开焦点或 reset 后自动恢复透传。Super+Space 本身被完全吞掉，不会漏成单独 Super 键。原生 Wayland 输入不受影响。
+- 原生 Wayland 应用（例如 Qt6 的微信、原生 GTK3/CEF 游戏）走 `text-input-v3`，不需要设置上述变量。
+- Steam 等 XWayland GTK/CEF 应用可用桌面入口或启动包装脚本单独带上两个变量。XIM 默认透传后，从 Steam 启动的游戏即使继承 `XMODIFIERS` 也不会在非输入框唤起输入法，因此**不需要**再批量禁用游戏 XIM。仍可选择启用 `--steam-auto-config` 或 `MIUNI_STEAM_AUTO_CONFIG=1`：它会扫描 Steam 库和 `localconfig.vdf`，为已安装及之后新安装的游戏幂等追加 `XMODIFIERS=@im=none %command%`（保留其他启动参数和其他 `XMODIFIERS=` 设置，Steam 运行时不改文件，手动删除不写回，状态存于 `~/.local/state/miuni/steam-auto-config.state`）；`--no-steam-auto-config` / `MIUNI_NO_STEAM_AUTO_CONFIG=1` 可强制关闭。启用该选项会完全禁用对应游戏的 XIM，游戏内聊天框也无法使用 Miuni，需要时删除该游戏的该启动选项即可。
 - XIM 候选窗使用 XWayland 内的 override-redirect 窗口，复用候选主题与中/日字体，在 Position/Nothing 风格下同时绘制 preedit，支持鼠标点选、右键菜单与滚轮。
 - X11 连接断开（如 XWayland 重启）后会自动退避重连；若同名 XIM 服务器已被其他输入法占用，Miuni 不会抢占。
 - `--xim-name NAME` 或 `MIUNI_XIM_NAME` 可修改服务器名（客户端 `XMODIFIERS=@im=NAME` 需一致）；`--no-xwayland` 或 `MIUNI_NO_XWAYLAND=1` 可完全禁用 XIM。

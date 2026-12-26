@@ -25,6 +25,7 @@ pub fn option_title(path: &str) -> String {
         "modes.v.enabled" => "启用 V 模式",
         "modes.v.trigger" => "V 模式触发键",
         "modes.v.symbols" => "数字符号组",
+        "anti_mistouch.enabled" => "防误触",
         "reload.enabled" => "自动热重载",
         "composition.max_candidates" => "候选上限",
         "composition.language_weight" => "语言权重",

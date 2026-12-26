@@ -32,6 +32,12 @@
 | `modes.v.trigger` | string | `enter+v` | 已生效 | 是 | V 模式触发键，例如 enter+v、ctrl+v、alt+v 或单独的 v |
 | `modes.v.symbols` | bool | `true` | 已生效 | 是 | V 模式输入单个数字 1–9 时显示符号组 |
 
+## anti_mistouch
+
+| 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `anti_mistouch.enabled` | bool | `true` | 已生效 | 否 | 防误触：开启后长按数字或字母键不会连续输入（仅适用于数字和字母） |
+
 ## zh
 
 | 路径 | 类型 | 默认值 | 状态 | 需重启 | 说明 |
@@ -145,6 +151,9 @@ cjk_only = true
 enabled = true
 trigger = "enter+v"
 symbols = true
+
+[anti_mistouch]
+enabled = true
 
 [reload]
 enabled = true

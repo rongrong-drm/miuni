@@ -4,7 +4,7 @@
 
 A Rust Wayland input method that does not depend on the IBus, Fcitx, or Rime runtimes.
 
-Miuni supports Chinese, Japanese and English modules, three customizable input modes switched with `Ctrl+Space` (`1+1`, `1+1+1`, `2+1`, and weighted `mixed`), Chinese full Pinyin / Ziran double Pinyin / Wubi 98, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language candidate fonts, candidate paging and selection with arrow keys, client-side key repeat for held Backspace, config/dictionary hot reload, U/V temporary modes, personal dictionaries with the candidate menu, and a GTK4/libadwaita settings frontend. It targets Wayland + niri and includes a built-in XIM server for XWayland applications (zero extra overhead on pure Wayland; disable with `--no-xwayland`).
+Miuni supports Chinese, Japanese and English modules, three customizable input modes switched with `Ctrl+Space` (`1+1`, `1+1+1`, `2+1`, and weighted `mixed`), Chinese full Pinyin / Ziran double Pinyin / Wubi 98, Japanese romaji and Mozc dictionary conversion, Simplified/Traditional Chinese conversion, Japanese kyūjitai, per-language candidate fonts, candidate paging and selection with arrow keys, client-side key repeat for held Backspace, anti-mistouch key-repeat suppression for letters and digits (on by default), config/dictionary hot reload, U/V temporary modes, personal dictionaries with the candidate menu, and a GTK4/libadwaita settings frontend. It targets Wayland + niri and includes a built-in XIM server for XWayland applications (zero extra overhead on pure Wayland; disable with `--no-xwayland`).
 
 Chinese uses the MIT base lexicon plus Wanxiang Pinyin shipped with the app, Wubi uses the installed Shuishan Wubi 98 dictionary by default, and Japanese uses the installed full Mozc dictionary. Distribution packages install these fonts and dictionaries as data files; the daemon automatically uses them as defaults after installation instead of compiling them into the binary.
 
@@ -70,6 +70,8 @@ cargo run -p miuni-daemon -- --demo
 # Disable XIM (XWayland application support), or choose the XIM server name
 cargo run -p miuni-daemon -- --no-xwayland
 cargo run -p miuni-daemon -- --xim-name miuni
+# Optional: disable XIM completely in Steam game launch options (off by default)
+cargo run -p miuni-daemon -- --steam-auto-config
 ```
 
 Then move focus to any input field that supports `text-input-v3`:
@@ -96,7 +98,7 @@ Then move focus to any input field that supports `text-input-v3`:
 
 Miuni includes a built-in XIM server for XWayland applications, with no fcitx/ibus daemon required. When `DISPLAY` is present the daemon registers `@server=miuni` on X11; on a pure Wayland session (no `DISPLAY`) it never opens an X11 connection and adds no overhead. The X11 socket is folded into the daemon's existing `poll()` loop with no extra threads or polling timers, and the XIM candidate window is created lazily, so the Wayland input path gains no per-key cost.
 
-Point X11 clients at Miuni through XIM. `XMODIFIERS=@im=miuni` is safe to set globally (packages install `/usr/lib/environment.d/90-miuni.conf`; niri's `environment` block can provide the same value to apps it spawns). Set `GTK_IM_MODULE=xim` only for XWayland GTK3/CEF applications: setting it globally makes native GTK3 Wayland apps load the XIM module and lose `text-input-v3`:
+Point X11 clients at Miuni through XIM, but set `XMODIFIERS=@im=miuni` and `GTK_IM_MODULE=xim` **only for the XWayland applications that need XIM**. Do not export them session-wide (niri's `environment` block or `environment.d`): Wine/Proton and other X11 games inherit `XMODIFIERS` and keep one focused input context for the whole game window, so every key press would be sent to the IME and pop up candidates outside text fields. `GTK_IM_MODULE=xim` must also stay per-application because globally it makes native GTK3 Wayland apps load the XIM module and lose `text-input-v3`:
 
 ```sh
 # Only XWayland GTK3/CEF apps, for example Steam
@@ -104,7 +106,9 @@ XMODIFIERS=@im=miuni GTK_IM_MODULE=xim steam
 ```
 
 - XIM-capable clients work directly, such as GTK3, Xlib programs and Electron/Chromium; Qt5/Qt6 removed their XIM frontend and are not covered.
-- Native Wayland applications (such as Qt6 WeChat and GTK3 Wayland apps) use `text-input-v3` and need none of these variables; Steam and similar XWayland GTK/CEF apps can set the two variables in their desktop entry or launch wrapper.
+- On the XIM path each focused IC starts in **passthrough**: ordinary keys, modifiers and game shortcuts reach the application unchanged, with no composition or candidate popup. Composition turns on automatically when the client reports a real text-caret anchor (spot/area via `SetIcValues`) or selects a Position/Area input style. Wine/Proton-style clients that keep one IC for the whole window and never report a caret can toggle composition for the focused IC with **Super+Space** (the chord is fully swallowed and never leaks a lone Super press); focus changes and resets return to passthrough. Native Wayland input is unaffected.
+- Native Wayland applications (such as Qt6 WeChat and native GTK3/CEF games) use `text-input-v3` and need none of these variables.
+- XWayland GTK/CEF apps such as Steam can set the two variables in their desktop entry or launch wrapper. Because XIM now starts in passthrough mode, games launched by Steam no longer need bulk launch-option overrides to stay quiet. You can still opt in with `--steam-auto-config` or `MIUNI_STEAM_AUTO_CONFIG=1`: it scans Steam libraries and `localconfig.vdf`, idempotently appending `XMODIFIERS=@im=none %command%` for installed and future games while preserving other launch options and other `XMODIFIERS=` overrides, never editing while Steam is running, respecting manual deletion, and recording state in `~/.local/state/miuni/steam-auto-config.state`; `--no-steam-auto-config` / `MIUNI_NO_STEAM_AUTO_CONFIG=1` forces it off. Opting in completely disables XIM for those games, including in-game chat; remove that game's option to use Miuni there.
 - The XIM candidate window is an override-redirect XWayland window that reuses the candidate theme and Chinese/Japanese fonts, also draws the preedit for Position/Nothing styles, and supports click selection, the context menu and scrolling.
 - If the X11 connection drops (for example when XWayland restarts), Miuni reconnects with backoff; if another input method already owns the same XIM name, Miuni does not steal it.
 - `--xim-name NAME` or `MIUNI_XIM_NAME` changes the server name (the client's `XMODIFIERS=@im=NAME` must match); `--no-xwayland` or `MIUNI_NO_XWAYLAND=1` disables XIM completely.

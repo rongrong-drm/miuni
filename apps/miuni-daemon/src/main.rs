@@ -41,6 +41,7 @@ use wayland_client::{
 use xkbcommon::xkb;
 
 mod modes;
+mod steam_config;
 mod xwayland;
 
 use xwayland::{XWaylandOptions, XWaylandRuntime};
@@ -383,6 +384,19 @@ struct State {
     xkb_keymap_generation: u64,
     xwayland: XWaylandRuntime,
     xim_focus: Option<XimFocus>,
+    /// Whether keys from the focused XIM input context should be composed.
+    ///
+    /// XIM clients such as Wine create one focused IC for the whole game
+    /// window, even when no text field is active.  Keep XIM in passthrough
+    /// mode by default; a reported caret anchor or the Super+Space toggle
+    /// enables composition for the current focus.  Native Wayland input is
+    /// unaffected and stays active whenever the compositor activates it.
+    xim_capture: bool,
+    /// Super press held back while deciding whether it starts Super+Space.
+    xim_toggle_super: Option<XimKeyEvent>,
+    /// Keys consumed by Super+Space whose auto-repeat presses stay swallowed
+    /// until their matching release arrives.
+    xim_toggle_held: HashSet<u32>,
     xim_xkb_context: xkb::Context,
     xim_xkb_state: Option<xkb::State>,
     xim_xkb_generation: Option<u64>,
@@ -399,6 +413,8 @@ struct State {
     xim_pending_event: Option<XimKeyEvent>,
     xim_pending_leader_event: Option<XimKeyEvent>,
     xim_popup_geom: Option<XimPopupGeometry>,
+    /// Last X11 key release, used to recognize release/press auto-repeat pairs.
+    xim_last_release: Option<(u32, u32)>,
 
     config: Config,
     config_path: Option<PathBuf>,
@@ -601,6 +617,9 @@ impl State {
             xkb_keymap_generation: 0,
             xwayland: XWaylandRuntime::new(&xwayland_options, config.debug.verbose),
             xim_focus: None,
+            xim_capture: false,
+            xim_toggle_super: None,
+            xim_toggle_held: HashSet::new(),
             xim_xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
             xim_xkb_state: None,
             xim_xkb_generation: None,
@@ -611,6 +630,7 @@ impl State {
             xim_pending_event: None,
             xim_pending_leader_event: None,
             xim_popup_geom: None,
+            xim_last_release: None,
             config: config.clone(),
             config_path,
             cli_args,
@@ -878,6 +898,9 @@ impl State {
         self.pending_leader = None;
         self.xim_pending_leader_event = None;
         self.xim_pending_event = None;
+        self.xim_toggle_super = None;
+        self.xim_toggle_held.clear();
+        self.xim_capture = false;
         self.xim_shift_down = false;
         self.xim_shift_tap = false;
         self.xim_mod_mask = 0;
@@ -886,6 +909,7 @@ impl State {
         self.repeat.cancel();
         self.suppressed_release.clear();
         self.xim_popup_geom = None;
+        self.xim_last_release = None;
     }
 
     fn enter_mode(&mut self, mode: InputMode, qh: &QueueHandle<Self>) {
@@ -2302,9 +2326,12 @@ impl State {
             );
         }
         if track_repeat {
+            let anti_mistouch =
+                keysym.is_some_and(|keysym| self.anti_mistouch_blocks_repeat(keysym));
             if chord.is_some()
                 || self.input_mode != before_mode
                 || (!before_menu && self.context_menu.is_some())
+                || anti_mistouch
             {
                 self.repeat.cancel();
             } else if !keysym.is_some_and(|keysym| {
@@ -2338,6 +2365,10 @@ impl State {
             return;
         };
         if is_modifier_keysym(keysym) || is_hardware_function_keysym(keysym) {
+            return;
+        }
+        if self.anti_mistouch_blocks_repeat(keysym) {
+            self.repeat.cancel();
             return;
         }
         let modifiers = self.current_modifiers();
@@ -2377,6 +2408,11 @@ impl State {
                 wayland_client::protocol::wl_keyboard::KeyState::Pressed as u32,
             );
         }
+    }
+
+    /// Whether holding this key must not auto-repeat.
+    fn anti_mistouch_blocks_repeat(&self, keysym: u32) -> bool {
+        self.config.anti_mistouch.enabled && is_anti_mistouch_keysym(keysym)
     }
 
     /// Returns true when the key press was consumed by the input method.
@@ -2538,9 +2574,8 @@ impl State {
                 }
             }
             _ => {
-                let japanese = self.coordinator.assembly().contains(LanguageId::JA);
                 if let Some(ch) = char::from_u32(xkb::keysym_to_utf32(xkb::Keysym::new(keysym)))
-                    .filter(|ch| ch.is_ascii_alphabetic() || (japanese && matches!(ch, '\'' | '-')))
+                    .filter(|ch| ch.is_ascii_alphabetic())
                 {
                     self.coordinator.push_char(ch);
                     self.update_preedit();
@@ -2579,6 +2614,7 @@ impl State {
                     BackendEvent::FocusIn(focus) => self.handle_xim_focus_in(focus, qh),
                     BackendEvent::FocusOut(focus) => self.handle_xim_focus_out(focus),
                     BackendEvent::Reset(focus) => self.handle_xim_reset(focus),
+                    BackendEvent::TextInput(focus) => self.handle_xim_text_input(focus),
                     BackendEvent::SelectionLost => self.xwayland.selection_lost(),
                     BackendEvent::Popup(event) => self.handle_xim_popup_event(event, qh),
                 }
@@ -2606,6 +2642,9 @@ impl State {
         if self.active {
             // Native Wayland text input still owns the composition; its
             // Deactivate handler clears shared state before XIM takes over.
+            self.xim_capture = false;
+            self.xim_toggle_super = None;
+            self.xim_toggle_held.clear();
             return;
         }
         if previous != Some(focus) {
@@ -2617,7 +2656,22 @@ impl State {
             self.refresh_popup_theme();
             self.ensure_xim_xkb_state();
         }
+        if xim_style_implies_text_input(focus.input_style) {
+            self.xim_capture = true;
+        }
         self.maybe_reload();
+    }
+
+    fn handle_xim_text_input(&mut self, focus: XimFocus) {
+        if self.active || self.xim_focus != Some(focus) {
+            return;
+        }
+        if !self.xim_capture {
+            self.xim_capture = true;
+            if self.verbose {
+                eprintln!("xwayland: text input anchor reported; composition enabled");
+            }
+        }
     }
 
     fn handle_xim_focus_out(&mut self, focus: XimFocus) {
@@ -2640,7 +2694,23 @@ impl State {
         if self.active || self.xim_focus != Some(focus) {
             return;
         }
+        // ResetIc is commonly sent by the client in reaction to our own
+        // PreeditDone while a toggle chord's key release is still in flight.
+        // Keep the capture flag and the consumed toggle-key state so those
+        // releases do not leak to the application as stray modifiers.
+        let capture = self.xim_capture;
+        let toggle_super = self.xim_toggle_super;
+        let toggle_held = self.xim_toggle_held.clone();
+        let suppressed_before = self.suppressed_release.clone();
         self.reset_input_session_state();
+        self.xim_capture = capture;
+        self.xim_toggle_super = toggle_super;
+        self.xim_toggle_held = toggle_held;
+        for key in &self.xim_toggle_held {
+            if suppressed_before.contains(key) {
+                self.suppressed_release.insert(*key);
+            }
+        }
         self.destroy_popup();
     }
 
@@ -2698,6 +2768,22 @@ impl State {
         release: bool,
     ) {
         if release {
+            if key.time != 0 {
+                self.xim_last_release = Some((evdev as u32, key.time));
+            }
+            self.xim_toggle_held.remove(&(evdev as u32));
+            if let Some(pending) = self.xim_toggle_super.take() {
+                // Super was released on its own: deliver the held press
+                // before its release so the chord decision stays invisible.
+                self.xim_forward_event(&pending);
+            }
+            if !self.xim_capture {
+                if self.suppressed_release.remove(&(evdev as u32)) {
+                    return;
+                }
+                self.xim_forward_event(&key);
+                return;
+            }
             // A deferred leader key released on its own: replay its press
             // before passing the release through.
             if self
@@ -2736,6 +2822,59 @@ impl State {
             if self.suppressed_release.remove(&(evdev as u32)) {
                 return;
             }
+            self.xim_forward_event(&key);
+            return;
+        }
+
+        if self.xim_toggle_held.contains(&(evdev as u32)) {
+            return;
+        }
+        let keysym = self.current_keysym(evdev as u32);
+        let repeated = self.xim_last_release.take() == Some((evdev as u32, key.time));
+        if repeated
+            && key.time != 0
+            && self.xim_capture
+            && self.config.anti_mistouch.enabled
+            && keysym.is_some_and(is_anti_mistouch_keysym)
+        {
+            self.suppressed_release.insert(evdev as u32);
+            return;
+        }
+        let modifiers = self.current_modifiers();
+        // Defer a bare Super press so Super+Space can toggle XIM capture
+        // without leaking a lone Super key to the application.
+        if keysym.is_some_and(is_super_keysym)
+            && modifiers.is_empty()
+            && self.xim_toggle_super.is_none()
+        {
+            self.xim_toggle_super = Some(key);
+            return;
+        }
+        if let Some(pending) = self.xim_toggle_super.take() {
+            if matches!(
+                keysym,
+                Some(xkb::keysyms::KEY_space | xkb::keysyms::KEY_KP_Space)
+            ) && modifiers == Modifiers::SUPER
+            {
+                let pending_evdev = pending.detail.saturating_sub(EVDEV_TO_XKB as u8) as u32;
+                self.suppressed_release.insert(pending_evdev);
+                self.suppressed_release.insert(evdev as u32);
+                self.xim_toggle_held.insert(pending_evdev);
+                self.xim_toggle_held.insert(evdev as u32);
+                let enabled = !self.xim_capture;
+                self.set_xim_capture(enabled);
+                return;
+            }
+            self.xim_forward_event(&pending);
+            if !self.xim_capture {
+                self.xim_forward_event(&key);
+                return;
+            }
+        } else if !self.xim_capture {
+            // XIM capture is opt-in per focused context: games such as
+            // Wine/Proton windows keep one IC for the whole window, so all
+            // keys pass straight through until text input is detected or
+            // the user toggles composition with Super+Space.
             self.xim_forward_event(&key);
             return;
         }
@@ -2791,6 +2930,29 @@ impl State {
             }
         }
         self.process_xim_press_event(key, qh);
+    }
+
+    fn set_xim_capture(&mut self, enabled: bool) {
+        if self.xim_capture == enabled {
+            return;
+        }
+        self.xim_capture = enabled;
+        self.pending_leader = None;
+        self.xim_pending_leader_event = None;
+        self.xim_pending_event = None;
+        self.xim_shift_down = false;
+        self.xim_shift_tap = false;
+        self.repeat.cancel();
+        self.context_menu = None;
+        if enabled {
+            self.exit_mode();
+            self.coordinator.clear();
+            self.destroy_popup();
+            println!("[xim] input on (Super+Space toggles)");
+        } else {
+            self.clear_composition(true);
+            println!("[xim] input off (Super+Space toggles)");
+        }
     }
 
     fn process_xim_press_event(&mut self, key: XimKeyEvent, qh: &QueueHandle<Self>) {
@@ -3013,6 +3175,7 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                     }
                 }
                 state.xim_popup_geom = None;
+                state.xim_last_release = None;
                 state.xim_pending_event = None;
                 state.xim_pending_leader_event = None;
                 state.xim_shift_down = false;
@@ -3061,6 +3224,7 @@ impl Dispatch<zwp_input_method_v2::ZwpInputMethodV2, ()> for State {
                 state.xim_mod_mask = 0;
                 state.xim_event_state = 0;
                 state.xim_popup_geom = None;
+                state.xim_last_release = None;
                 state.destroy_popup();
                 if let Some(grab) = state.keyboard_grab.take() {
                     grab.release();
@@ -3489,6 +3653,26 @@ fn candidate_font_role(path: &DecodedPath) -> FontRole {
 
 fn is_shift_keysym(keysym: u32) -> bool {
     keysym == xkb::keysyms::KEY_Shift_L || keysym == xkb::keysyms::KEY_Shift_R
+}
+
+/// Digits and Latin letters are covered by anti-mistouch key repeat
+/// suppression; control keys, symbols and navigation keys keep repeating.
+fn is_anti_mistouch_keysym(keysym: u32) -> bool {
+    char::from_u32(xkb::keysym_to_utf32(xkb::Keysym::new(keysym)))
+        .is_some_and(|ch| ch.is_ascii_alphanumeric())
+}
+
+fn is_super_keysym(keysym: u32) -> bool {
+    keysym == xkb::keysyms::KEY_Super_L || keysym == xkb::keysyms::KEY_Super_R
+}
+
+/// XIM input styles whose own preedit placement implies a real text field.
+///
+/// Wine/Proton and SDL games use `PREEDIT_NOTHING`/`PREEDIT_CALLBACKS` for the
+/// whole top-level window, so those must wait for an explicit caret anchor
+/// (spot/area `SetIcValues`) or the Super+Space capture toggle.
+fn xim_style_implies_text_input(style: InputStyle) -> bool {
+    style.contains(InputStyle::PREEDIT_POSITION) || style.contains(InputStyle::PREEDIT_AREA)
 }
 
 /// X11 core modifier masks, as carried in the low byte of `XKeyEvent.state`.
@@ -3935,6 +4119,7 @@ fn print_help() {
     println!("  --shift-tap swallow   hold Shift until release; a lone tap is invisible");
     println!("  --no-xwayland          disable XIM for X11/XWayland applications");
     println!("  --xim-name NAME        XIM server name (default: $XMODIFIERS @im= or miuni)");
+    println!("  --steam-auto-config    also disable XIM in Steam game launch options");
     println!("  MIUNI_NO_XWAYLAND=1    same as --no-xwayland");
     println!("  MIUNI_XIM_NAME=NAME    override the XIM server name");
     println!();
@@ -3963,7 +4148,7 @@ fn apply_config_overrides(args: &[String], config: &mut Config) -> Result<(), St
                 }
             }
             "--no-config" | "--print-config" | "--print-schema" | "--help" | "-h" => {}
-            "--no-xwayland" => {}
+            "--no-xwayland" | "--steam-auto-config" | "--no-steam-auto-config" => {}
             "--xim-name" => {
                 index += 1;
                 let value = args
@@ -4314,6 +4499,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_queue.roundtrip(&mut state)?;
     state.initialize(&qh)?;
     state.start_xwayland();
+    let steam_auto_disabled = args.iter().any(|arg| arg == "--no-steam-auto-config")
+        || std::env::var("MIUNI_NO_STEAM_AUTO_CONFIG").is_ok_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
+    let steam_auto_enabled = args.iter().any(|arg| arg == "--steam-auto-config")
+        || std::env::var("MIUNI_STEAM_AUTO_CONFIG").is_ok_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
+    if steam_auto_enabled && !steam_auto_disabled {
+        steam_config::spawn_watcher(state.verbose);
+    }
 
     println!(
         "Miuni ready. mode {}/{}: {} active {} (Ctrl+Space cycles modes)",
@@ -4452,6 +4654,26 @@ mod tests {
             xkb::keysyms::KEY_Shift_L,
         ] {
             assert!(!is_hardware_function_keysym(keysym), "{keysym:#x}");
+        }
+    }
+
+    #[test]
+    fn anti_mistouch_only_covers_ascii_letters_and_digits() {
+        for ch in ['a', 'z', 'A', 'Z', '0', '9'] {
+            assert!(is_anti_mistouch_keysym(u32::from(ch)), "{ch}");
+        }
+        assert!(is_anti_mistouch_keysym(xkb::keysyms::KEY_KP_1));
+        for keysym in [
+            xkb::keysyms::KEY_space,
+            xkb::keysyms::KEY_BackSpace,
+            xkb::keysyms::KEY_Return,
+            xkb::keysyms::KEY_Left,
+            xkb::keysyms::KEY_Escape,
+            xkb::keysyms::KEY_Shift_L,
+            u32::from(b'!'),
+            u32::from(b'-'),
+        ] {
+            assert!(!is_anti_mistouch_keysym(keysym), "{keysym:#x}");
         }
     }
 
@@ -5153,5 +5375,46 @@ mod tests {
         let (x, y) = state.xim_pointer_position(150, 24 + 33 + 15).unwrap();
         assert!((x - 100.0).abs() < 0.01);
         assert!((y - 26.0).abs() < 0.01, "y={y}");
+    }
+
+    #[test]
+    fn xim_capture_is_opt_in_and_position_styles_activate_automatically() {
+        assert!(!xim_style_implies_text_input(
+            InputStyle::PREEDIT_NOTHING | InputStyle::STATUS_NOTHING
+        ));
+        assert!(!xim_style_implies_text_input(
+            InputStyle::PREEDIT_CALLBACKS | InputStyle::STATUS_NOTHING
+        ));
+        assert!(xim_style_implies_text_input(
+            InputStyle::PREEDIT_POSITION | InputStyle::STATUS_NOTHING
+        ));
+        assert!(xim_style_implies_text_input(
+            InputStyle::PREEDIT_AREA | InputStyle::STATUS_NOTHING
+        ));
+
+        let mut config = test_config_for("en");
+        config.user_dict.enabled = false;
+        let bindings = SlotBindings::parse(&config.slots.bindings).expect("bindings");
+        let mut state = State::new(config, None, Vec::new(), bindings).expect("state");
+        let focus = XimFocus {
+            client_id: 1,
+            ic_id: 1,
+            input_style: InputStyle::PREEDIT_CALLBACKS | InputStyle::STATUS_NOTHING,
+            client_window: 1,
+            focus_window: 1,
+        };
+        state.xim_focus = Some(focus);
+        assert!(!state.xim_capture, "XIM must start in passthrough mode");
+
+        state.set_xim_capture(true);
+        assert!(state.xim_capture);
+        state.set_xim_capture(false);
+        assert!(!state.xim_capture);
+
+        // A caret anchor reported by an editable field enables composition.
+        state.handle_xim_text_input(focus);
+        assert!(state.xim_capture);
+        state.reset_input_session_state();
+        assert!(!state.xim_capture);
     }
 }

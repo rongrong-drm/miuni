@@ -99,6 +99,7 @@ impl SettingsModel {
             "modes.v.enabled" => Value::Bool(config.modes.v.enabled),
             "modes.v.trigger" => Value::Text(config.modes.v.trigger.clone()),
             "modes.v.symbols" => Value::Bool(config.modes.v.symbols),
+            "anti_mistouch.enabled" => Value::Bool(config.anti_mistouch.enabled),
             "reload.enabled" => Value::Bool(config.reload.enabled),
             "composition.max_candidates" => {
                 Value::Integer(i64::try_from(config.composition.max_candidates).ok()?)
@@ -253,6 +254,9 @@ impl SettingsModel {
             ("modes.v.enabled", Value::Bool(value)) => config.modes.v.enabled = value,
             ("modes.v.trigger", Value::Text(text)) => config.modes.v.trigger = text,
             ("modes.v.symbols", Value::Bool(value)) => config.modes.v.symbols = value,
+            ("anti_mistouch.enabled", Value::Bool(value)) => {
+                config.anti_mistouch.enabled = value;
+            }
             ("reload.enabled", Value::Bool(value)) => config.reload.enabled = value,
             ("composition.max_candidates", Value::Integer(value)) => {
                 config.composition.max_candidates = usize::try_from(value).map_err(|_| "负数")?;

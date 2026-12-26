@@ -19,6 +19,8 @@ mod imp {
     #[template(resource = "/io/github/miuni/Settings/ui/advanced.ui")]
     pub struct AdvancedPage {
         #[template_child]
+        pub anti_mistouch_enabled_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub max_candidates_row: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub language_weight_row: TemplateChild<adw::SpinRow>,
@@ -94,6 +96,11 @@ impl AdvancedPage {
         self.imp().controller.replace(Some(controller.clone()));
         let imp = self.imp();
 
+        row::bind_switch(
+            &imp.anti_mistouch_enabled_row,
+            &controller,
+            "anti_mistouch.enabled",
+        );
         row::bind_spin(
             &imp.max_candidates_row,
             &controller,
@@ -182,6 +189,11 @@ impl SettingsPage for AdvancedPage {
     fn refresh(&self) {
         let controller = self.controller();
         let imp = self.imp();
+        row::refresh_switch(
+            &imp.anti_mistouch_enabled_row,
+            &controller,
+            "anti_mistouch.enabled",
+        );
         for (row, path) in [
             (&imp.max_candidates_row, "composition.max_candidates"),
             (&imp.language_weight_row, "composition.language_weight"),

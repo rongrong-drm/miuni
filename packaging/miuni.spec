@@ -13,7 +13,7 @@
 # Defaults; packaging/build-packages.sh overrides each of these with
 # `rpmbuild --define ...`, so only set them when they are missing.
 %{!?miuni_arch: %global miuni_arch x86_64}
-%{!?miuni_version: %global miuni_version 0.1.0~beta.3}
+%{!?miuni_version: %global miuni_version 0.1.0~beta.5}
 %{!?miuni_stage: %global miuni_stage /tmp/miuni-stage}
 %{!?miuni_url: %global miuni_url https://github.com/rongrong-drm/miuni}
 %{!?miuni_untested: %global miuni_untested 0}
@@ -93,6 +93,18 @@ cp -a %{miuni_stage}/. %{buildroot}/
 /usr/lib/systemd/user/miuni-daemon.service
 
 %changelog
+* Sat Dec 26 2026 Miuni contributors - 0.1.0~beta.5-1
+- Only start composing and show the candidate popup for alphabetic keys;
+  digits and symbols pass through to the application.
+- Add anti-mistouch key-repeat suppression for letters and digits, with a
+  settings toggle and `anti_mistouch.enabled` configuration option.
+- Make XIM input contexts pass through by default for XWayland games; enable
+  composition automatically when a text caret anchor is reported and allow
+  toggling with Super+Space. Unfocused input contexts no longer trigger
+  composition or candidate windows.
+- Add optional `--steam-auto-config` / `MIUNI_STEAM_AUTO_CONFIG=1` manager
+  for Steam launch options, and stop installing the session-wide
+  `XMODIFIERS` environment.d snippet.
 * Sat Dec 19 2026 Miuni contributors - 0.1.0~beta.4-1
 - Add built-in XIM server for XWayland applications (GTK3, Xlib,
   Electron/Chromium, ...) with lazy X11 connection and candidate window.
